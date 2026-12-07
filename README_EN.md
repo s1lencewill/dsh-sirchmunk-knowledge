@@ -1,10 +1,10 @@
-# DSH Knowledge
+# DSH Sirchmunk Knowledge
 
 [简体中文](README.md) · [Release](https://github.com/s1lencewill/dsh-knowledge-public/releases/tag/v0.1.0) · [npm](https://www.npmjs.com/package/@s1lencewill/dsh-knowledge) · [Quickstart](docs/QUICKSTART.md)
 
-![DSH Knowledge cover with a whale-girl mascot, PDF and Markdown Q&A, and a cited source page](docs/assets/cover.png)
+![DSH Sirchmunk Knowledge cover with a whale-girl mascot, PDF and Markdown Q&A, and a cited source page](docs/assets/cover.png)
 
-DSH Knowledge is a **personal knowledge base plugin for DeepSeek Harness (DSH)**. Add a folder of PDFs and Markdown notes, select the library in the DSH composer, and ask a question. Use **Sources** below the answer to inspect the quoted passages. For PDFs with a verified page map and a matching original, the sidebar can show the cited page.
+DSH Sirchmunk Knowledge is a **personal knowledge base plugin for DeepSeek Harness (DSH)**. Add a folder of PDFs and Markdown notes, select the library in the DSH composer, and ask a question. Use **Sources** below the answer to inspect the quoted passages. For PDFs with a verified page map and a matching original, the sidebar can show the cited page.
 
 Use it when you already have a set of references and want to check a reported condition, work through a method, or share an answer with passages a colleague can verify.
 

@@ -1,10 +1,10 @@
-# DSH Knowledge
+# DSH Sirchmunk Knowledge
 
 [English](README_EN.md) · [正式安装包](https://github.com/s1lencewill/dsh-knowledge-public/releases/tag/v0.1.0) · [npm](https://www.npmjs.com/package/@s1lencewill/dsh-knowledge) · [安装指南](docs/QUICKSTART.md)
 
-![DSH Knowledge 鲸鱼娘封面，展示 PDF、Markdown 问答与原页核对](docs/assets/cover.png)
+![DSH Sirchmunk Knowledge 鲸鱼娘封面，展示 PDF、Markdown 问答与原页核对](docs/assets/cover.png)
 
-DSH Knowledge 是 **DeepSeek Harness（DSH）的个人知识库插件**。把论文 PDF 和 Markdown 笔记整理到一个文件夹，在 DSH 输入框为会话选库，提问后从回答下方的「来源」回看摘录。PDF 有可核验的页码映射且原件版本一致时，可以在侧栏查看对应原页。
+DSH Sirchmunk Knowledge 是 **DeepSeek Harness（DSH）的个人知识库插件**。把论文 PDF 和 Markdown 笔记整理到一个文件夹，在 DSH 输入框为会话选库，提问后从回答下方的「来源」回看摘录。PDF 有可核验的页码映射且原件版本一致时，可以在侧栏查看对应原页。
 
 适合手上已有一组资料、想查清实验条件、逐条核对方法步骤，或把回答和出处一起交给同事复核的场景。
 
