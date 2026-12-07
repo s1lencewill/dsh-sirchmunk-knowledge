@@ -1,6 +1,6 @@
 # DSH Sirchmunk Knowledge
 
-[English](README_EN.md) · [正式安装包](https://github.com/s1lencewill/dsh-knowledge-public/releases/tag/v0.1.0) · [npm](https://www.npmjs.com/package/@s1lencewill/dsh-knowledge) · [安装指南](docs/QUICKSTART.md)
+[English](README_EN.md) · [正式安装包](https://github.com/s1lencewill/dsh-sirchmunk-knowledge/releases/tag/v0.1.0) · [npm](https://www.npmjs.com/package/@s1lencewill/dsh-knowledge) · [安装指南](docs/QUICKSTART.md)
 
 ![DSH Sirchmunk Knowledge 鲸鱼娘封面，展示 PDF、Markdown 问答与原页核对](docs/assets/cover.png)
 
@@ -46,7 +46,7 @@ DSH Sirchmunk Knowledge 是 **DeepSeek Harness（DSH）的个人知识库插件*
 
 环境要求为 **Windows、Node.js 24+、Python 3.13**，以及插件声明范围内的 DSH 宿主（`>=0.2.2-rc.1 <0.3.0-0`）。建议先用独立实例体验。
 
-1. 从 [GitHub Release](https://github.com/s1lencewill/dsh-knowledge-public/releases/tag/v0.1.0) 或 npm 获取 `0.1.0`，用 Release 的 `SHA256SUMS` 校验压缩包。
+1. 从 [GitHub Release](https://github.com/s1lencewill/dsh-sirchmunk-knowledge/releases/tag/v0.1.0) 或 npm 获取 `0.1.0`，用 Release 的 `SHA256SUMS` 校验压缩包。
 2. 按[运行时构建指南](docs/RUNTIME-BUILD.md)准备本机 AppContainer 运行时和固定版本的检索工具。
 3. 依据[安装指南](docs/QUICKSTART.md)运行 `trial/install.mjs`、`doctor` 和 `start`，再在 DSH 添加工作区与资料文件夹。通过市场或 npm 安装前端插件后，同样需要配置知识库服务。
 
