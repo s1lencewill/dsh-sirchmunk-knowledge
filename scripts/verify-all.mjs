@@ -27,6 +27,7 @@ const steps = [
   ['browser-bundle', process.execPath, ['scripts/build-client.mjs']],
   ['node-tests', process.execPath, ['--test',...readdirSync('tests').filter(name=>name.endsWith('.test.mjs')).map(name=>'tests/'+name)]],
   ['python-tests', python, ['-m','unittest','discover','-s','tests','-p','*_test.py','-v']],
+  ['retrieval-eval', python, ['scripts/eval-retrieval.py','--check']],
   ['dsh-sdk-smoke', process.execPath, ['scripts/smoke-dsh.mjs']],
   ['http-smoke', process.execPath, ['scripts/smoke-live.mjs']],
   ['read-smoke', process.execPath, ['scripts/smoke-read.mjs']],

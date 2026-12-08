@@ -1161,6 +1161,16 @@ async def execute(job, request):
     job["workDir"] = str(work_dir)
     ticker = None
 
+    async def run_parent_step(blocking):
+        writer = asyncio.create_task(asyncio.to_thread(blocking))
+        job["writer"] = writer
+        try:
+            return await asyncio.shield(writer)
+        except asyncio.CancelledError:
+            # The filesystem work can still be running after the coroutine is cancelled.
+            await _await_task(writer)
+            raise
+
     async def prepare():
         def blocking():
             if not job.get("library", {"syntheticFixture": True}).get("syntheticFixture", False):
@@ -1180,14 +1190,7 @@ async def execute(job, request):
                 return outcome
             except SnapshotCapacityError as error:
                 return error
-        writer = asyncio.create_task(asyncio.to_thread(blocking))
-        job["writer"] = writer
-        try:
-            return await asyncio.shield(writer)
-        except asyncio.CancelledError:
-            # Python cannot interrupt the filesystem writer. Drain it before acknowledging cancellation.
-            await _await_task(writer)
-            raise
+        return await run_parent_step(blocking)
 
     try:
         # Trusted side: only the parent reads the library. Capacity rejection happens here, before
@@ -1287,8 +1290,11 @@ async def execute(job, request):
         if request.get("trialWarning"):
             snapshot_warnings = list(snapshot_warnings) + [request["trialWarning"]]
         issuer = read_handles(request)
-        result = finalize(payload, manifest, request, snapshot_warnings, diag, issuer,
-                          isolation=isolation_note(isolated))
+        result = await run_parent_step(lambda: finalize(
+            payload, manifest, request, snapshot_warnings, diag, issuer,
+            isolation=isolation_note(isolated), can_search=lambda: remaining() > 0 and not stop_requested()))
+        if stop_requested():
+            raise asyncio.CancelledError()
         add_catalogue_leads(result, payload, manifest, request, job.get("library"), issuer, diag)
         job["result"] = attach_source_cards(
             result,
@@ -1324,6 +1330,9 @@ async def execute(job, request):
         prep = job.get("prep")
         if prep is not None and not prep.done():
             await _await_task(prep)
+        writer = job.get("writer")
+        if writer is not None and not writer.done():
+            await _await_task(writer)
         # Runs after stop() has confirmed the process is gone, so the snapshot copy is always removed.
         job["budget"] = {"seconds": budget_seconds(request["mode"]),
                          "elapsedSeconds": round(budget_seconds(request["mode"]) - remaining(), 2)}

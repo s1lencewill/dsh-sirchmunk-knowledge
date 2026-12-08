@@ -16,8 +16,11 @@ from pathlib import Path
 import asyncio
 import math
 import re
+import time
 
 from evidence import SnapshotCapacityError, snapshot, verify
+from exact_lookup import find_windows
+from markdown_windows import quality_hints
 import source_card
 
 EXCERPT_LINES = 12
@@ -498,6 +501,20 @@ def _fragment_layers(engine_spans, worker_spans, runs, file_id):
     return layers
 
 
+def _finish_excerpt(item, text, lines, entry, origin, handles):
+    # These are mechanical checks on the span. They do not measure support for a claim.
+    item["excerptComplete"] = _closes_a_sentence(item["excerpt"])
+    item["excerptSource"] = origin
+    item["contentWarnings"] = quality_hints(item["excerpt"])
+    item["locationVerified"] = source_card.reproduces(
+        text, item["excerpt"], item["startChar"], item["endChar"])
+    # The extraction marker is a hint. Only the service has the bound catalogue page map.
+    item["pageHint"] = source_card.pdf_page_for_line(lines, item["startLine"])
+    if handles is not None:
+        item["fileHandle"] = handles.issue(entry["relativePath"], entry["version"])
+    return item
+
+
 def verify_candidates(manifest, candidates, query, library_id, diag=None, engine_facts=None, handles=None):
     """Turn engine candidates into citations. Returns (evidence, windowQuotedCount).
 
@@ -570,36 +587,12 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
             if item:
                 selected, origin, runs, quoted = [item], SOURCE_WINDOW, [], quoted + 1
         if selected:
-            fresh = []
             for item in selected:
                 key = (item.get("startLine"), item.get("endLine"))
                 if key in seen:
                     continue  # the same range again adds nothing; duplicate candidates stay one citation
                 seen.add(key)
-                # A boundary check only: sentence end reached, no hyphen-broken word. Never a claim that
-                # the excerpt carries every condition, unit or the answer itself.
-                item["excerptComplete"] = _closes_a_sentence(item.get("excerpt"))
-                fresh.append(item)
-            for item in fresh:
-                item["excerptSource"] = origin
-                from markdown_windows import quality_hints
-                item["contentWarnings"] = quality_hints(item.get("excerpt"))
-                # The location axis, measured here rather than asserted downstream: the offsets have to
-                # rebuild the excerpt out of this exact text.
-                item["locationVerified"] = source_card.reproduces(
-                    text, item.get("excerpt"), item.get("startChar"), item.get("endChar"))
-                # The parent holds the text but no catalogue, so it cannot resolve a page: a page needs the
-                # record's binding, which only the service has. What it can do is read the extraction's
-                # marker as a **hint** and pass it along, where the card treats it as a diagnostic and never
-                # as the reported page. (Resolving here would also mean calling the resolver with a record
-                # this scope does not have - which is how a list of lines once landed in the record slot.)
-                item["pageHint"] = source_card.pdf_page_for_line(lines, item.get("startLine"))
-                if handles is not None:
-                    # The opaque identifier an on-demand read needs (engine/reader.py). Additive: a
-                    # client that ignores it keeps working exactly as before, and it carries no path
-                    # the caller could substitute - only the parent can mint one.
-                    item["fileHandle"] = handles.issue(entry["relativePath"], entry["version"])
-                evidence.append(item)
+                evidence.append(_finish_excerpt(item, text, lines, entry, origin, handles))
             cited[resolved] = seen
         if diag is not None and (runs or worker_spans):
             # Metadata only: ranges, sizes, scores, why each run lost - never any text. Candidates are
@@ -631,7 +624,32 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
     return evidence, quoted
 
 
-def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=None, isolation=None):
+def _supplement_exact(manifest, request, citations, handles, can_search):
+    query = request.get("query")
+    terms = sorted(query_features(query))[:32]
+    matches, limited = find_windows(manifest, query, terms, citations,
+                                    max_per_file=MAX_FRAGMENTS_PER_FILE, can_search=can_search)
+    results = []
+    for match in matches:
+        if can_search is not None and not can_search():
+            return results, True
+        item = verify(manifest, match.file, match.excerpt, request["libraryId"], start_char=match.start)
+        if item is None:
+            continue
+        try:
+            text = source_text(match.file)
+        except (OSError, UnicodeError):
+            continue
+        if not source_card.reproduces(text, item["excerpt"], item["startChar"], item["endChar"]):
+            continue
+        item["fallbackReason"] = "exact-local-match"
+        results.append(_finish_excerpt(item, text, source_card.split_lines(text),
+                                       manifest[match.file], SOURCE_WINDOW, handles))
+    return results, limited
+
+
+def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=None, isolation=None,
+             *, can_search=None):
     """Merge the parent's snapshot state with the engine's untrusted result.
 
     `handles` (optional) is a parent-side issuer (`reader.Issuer`); when present every citation also
@@ -661,6 +679,16 @@ def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=N
                                          request["libraryId"], diag, payload.get("engineFacts"), handles)
     if quoted:
         warnings.append("ENGINE_SNIPPET_UNVERIFIED: %d citation(s) quoted directly from the source file" % quoted)
+    start = time.monotonic()
+    exact, limited = _supplement_exact(manifest, request, evidence, handles, can_search)
+    if exact:
+        evidence.extend(exact)
+        warnings.append("EXACT_LOCAL_RECALL: %d additional excerpt(s) from exact local text matches" % len(exact))
+    if limited:
+        warnings.append("EXACT_LOCAL_RECALL_LIMITED: local exact checking did not cover the full snapshot")
+    if diag is not None and (exact or limited):
+        diag.record("exact_local_recall", calls=len(exact), elapsedMs=int((time.monotonic() - start) * 1000),
+                    status="limited" if limited else "completed")
     incomplete = [item for item in evidence if item.get("excerptComplete") is False]
     if incomplete:
         # Say so instead of letting a quote that stops mid-sentence read as the whole statement.

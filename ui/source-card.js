@@ -84,6 +84,7 @@ window.__ModuleLoader__.load({
         originalPageRef:typeof value.originalPageRef==='string'&&value.originalPageRef.length<=4096&&/^kpg1\.[\w-]+\.[\w-]+$/.test(value.originalPageRef)?value.originalPageRef:null,
         contentSources:safeStrings(value.contentSources).filter(kind=>['native-text','caption','ocr','mineru-text'].includes(kind)),
         citationOrigin:['engine','engine-fragment','source-window','read','catalogue'].includes(value.citationOrigin)?value.citationOrigin:null,
+        ...(value.citationOrigin==='source-window'&&value.fallbackReason==='exact-local-match'?{fallbackReason:'exact-local-match'}:{}),
         location,status:{identity:['verified','partial','conflict','undetermined','not-assessed'].includes(status.identity)?status.identity:'not-assessed',identityDetail:typeof status.identityDetail==='string'?status.identityDetail:null,locationVerified:!!location&&status.locationVerified===true,support:'not-assessed'},
         truncated:value.truncated===true,truncationNotices:safeStrings(value.truncationNotices),parseQuality:quality.value,parseQualityDegraded:quality.degraded||value.parseQualityDegraded===true,
         structureType:typeof value.structureType==='string'?value.structureType:'unknown',contentWarnings:safeStrings(value.contentWarnings),matched:safeStrings(value.matched),mismatched:safeStrings(value.mismatched),documentId:typeof value.documentId==='string'?value.documentId:undefined,conflicts:Array.isArray(value.conflicts)?value.conflicts.filter(v=>v&&typeof v==='object').slice(0,20).map(v=>({kind:typeof v.kind==='string'?v.kind:'unknown',detail:typeof v.detail==='string'?v.detail:null})):[]};
@@ -1765,7 +1766,8 @@ window.__ModuleLoader__.load({
       const [openContext, setOpenContext] = React.useState(false);
       const [openCandidates, setOpenCandidates] = React.useState(false);
       const all = props.all;
-      const origin = ORIGIN_LABEL[card.citationOrigin] || (card.citationOrigin ? String(card.citationOrigin) : '未标注');
+      const origin = card.fallbackReason === 'exact-local-match'
+        ? '本地精确补查' : (ORIGIN_LABEL[card.citationOrigin] || (card.citationOrigin ? String(card.citationOrigin) : '未标注'));
 
       const children = [
         h('div', { key: 'head', style: S.head },

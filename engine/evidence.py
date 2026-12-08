@@ -147,7 +147,7 @@ def snapshot(root, destination, max_file_bytes=capacity.DEFAULT_MAX_FILE_BYTES):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         manifest[str(target.resolve())] = {"source": str(entry["resolved"]), "relativePath": relative,
-                                           "version": digest(data)}
+                                           "version": digest(data), "bytes": len(data)}
     return manifest, warnings
 
 
@@ -175,19 +175,24 @@ def excerpt_from_offsets(text, item):
     return text[start:end]
 
 
-def verify(manifest, file_path, excerpt, library_id):
+def verify(manifest, file_path, excerpt, library_id, *, start_char=None):
+    """Verify the original bytes and, when given, the exact snapshot-selected occurrence."""
     entry = manifest.get(str(Path(file_path).resolve()))
     if not entry or not isinstance(excerpt, str) or not excerpt.strip():
         return None
+    expected = entry.get("bytes")
     try:
-        data = Path(entry["source"]).read_bytes()
+        with Path(entry["source"]).open("rb") as stream:
+            data = stream.read(expected + 1) if expected is not None else stream.read()
     except OSError:
         return None
-    if digest(data) != entry["version"]:
+    if (expected is not None and len(data) != expected) or digest(data) != entry["version"]:
         return None
     text = normalised_text(data)
     excerpt = excerpt.replace("\r\n", "\n").strip()
-    offset = text.find(excerpt)
+    offset = text.find(excerpt) if start_char is None else start_char
+    if start_char is not None and (offset < 0 or not text.startswith(excerpt, offset)):
+        return None
     if offset < 0:
         return None
     start = text[:offset].count("\n") + 1

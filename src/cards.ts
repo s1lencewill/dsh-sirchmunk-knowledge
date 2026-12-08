@@ -99,12 +99,14 @@ export function cardText(card: SourceCard, index: number): string {
     ? `${IDENTITY_LABEL[card.status.identity] ?? card.status.identity}（${card.status.identityDetail}）`
     : (IDENTITY_LABEL[card.status.identity] ?? card.status.identity);
   const excerpt = card.excerpt?.trim() ? card.excerpt.trim() : '（本次调用未包含摘录）';
+  const origin = card.fallbackReason === 'exact-local-match' && card.citationOrigin === 'source-window'
+    ? '本地精确补查' : (card.citationOrigin ?? '（未标注）');
   return [
     `来源 ${index + 1}｜${card.title ?? '（目录无标题）'}`,
     `文件 ${card.fileName ?? card.relativePath ?? '（未知）'}｜库 ${card.libraryId}`,
     describeLocation(card),
     `来源标识 ${card.citationId ?? "（未记录）"}｜结构 ${card.structureType ?? "unknown"}｜内容提示 ${(card.contentWarnings ?? []).join(", ") || "无"}`,
-    `版本 ${version}｜引用来源 ${card.citationOrigin ?? '（未标注）'}｜截断 ${notices}`,
+    `版本 ${version}｜引用来源 ${origin}｜截断 ${notices}`,
     `解析质量 ${formatParseQuality(card.parseQuality)}`,
     `状态：${identity}｜位置${card.status.locationVerified ? '已核验' : '未核验'}｜支持未评估（本工具不判定文本是否支持结论）`,
     `摘录：${excerpt}`,

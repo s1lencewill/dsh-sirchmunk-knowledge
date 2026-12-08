@@ -35,9 +35,11 @@ class LifecycleCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        base = Path(self.temp.name)
+        self.root = base / "library"
+        self.root.mkdir()
         (self.root / "note.md").write_text("# note\nWALNUT\n", encoding="utf-8")
-        config = self.root / "config.json"
+        config = base / "config.json"
         config.write_text(json.dumps({"libraries": [{"id": "fixture", "name": "fixture",
                                                      "workspace": str(self.root), "root": str(self.root),
                                                      "syntheticFixture": True}]}), encoding="utf-8")
@@ -468,6 +470,57 @@ class LifecycleCase(unittest.IsolatedAsyncioTestCase):
             await self.settle(self.jobs[identity])
 
     # --- T2: the snapshot writer must be settled before anything is confirmed -----------------------------
+
+    async def test_exact_supplement_uses_one_worker_and_attaches_a_readable_source(self):
+        source = self.root / "measurement.txt"
+        source.write_text("At 298 K, SO2 was measured in a sealed cell.\n", encoding="utf-8")
+        with patch.object(service, "isolation_required", return_value=True), \
+             patch.object(service, "run_isolated_async", return_value={"status": "partial", "candidates": []}) as worker:
+            submitted = await service.submit(self.query("How was SO₂ measured?"))
+            job = self.jobs[submitted["id"]]
+            self.assertTrue(await self.settle(job))
+        worker.assert_awaited_once()
+        citation, = job["result"]["evidence"]
+        self.assertEqual(citation["relativePath"], source.name)
+        self.assertEqual(citation["excerptSource"], "source-window")
+        self.assertEqual(citation["sourceCard"]["fallbackReason"], "exact-local-match")
+        self.assertTrue(citation["sourceCard"]["status"]["locationVerified"])
+        read = await service.read_original(service.Read(
+            workspace=str(self.root), libraryId="fixture", fileHandle=citation["fileHandle"],
+            sourceVersion=citation["sourceVersion"], session="session-a"))
+        self.assertEqual(read["excerpt"].rstrip("\n"), citation["excerpt"])
+        self.assertFalse(Path(job["workDir"]).exists())
+
+    async def test_cancellation_drains_exact_check_before_removing_snapshot(self):
+        import threading
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        release = threading.Event()
+        finish = service.finalize
+
+        def blocked_finalize(*args, **kwargs):
+            loop.call_soon_threadsafe(entered.set)
+            release.wait(3)
+            return finish(*args, **kwargs)
+
+        (self.root / "measurement.txt").write_text("SO2 was measured.\n", encoding="utf-8")
+        with patch.object(service, "isolation_required", return_value=True), \
+             patch.object(service, "run_isolated_async", return_value={"status": "partial", "candidates": []}), \
+             patch.object(service, "finalize", blocked_finalize):
+            submitted = await service.submit(self.query("SO2"))
+            job = self.jobs[submitted["id"]]
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                cancelling = asyncio.create_task(service.cancel(submitted["id"], self.cancel_body()))
+                await asyncio.sleep(0.05)
+                self.assertFalse(cancelling.done())
+                self.assertTrue(Path(job["workDir"]).is_dir())
+            finally:
+                release.set()
+            result = await asyncio.wait_for(cancelling, 2)
+        self.assertTrue(result["cancellationConfirmed"])
+        self.assertEqual(result["result"]["status"], "cancelled")
+        self.assertFalse(Path(job["workDir"]).exists())
 
     async def test_a_cancel_wait_is_not_confirmed_until_the_snapshot_writer_has_exited(self):
         """The counterexample the review proved: `asyncio.to_thread` keeps running after `Task.cancel`.
