@@ -155,8 +155,8 @@ def isolation_note(isolated):
     a service that cannot isolate refuses to start (ISOLATION_UNAVAILABLE), so it has no result to annotate.
     """
     if isolated:
-        return ("ENGINE_ISOLATION: AppContainer enforced for this query - the engine, its model calls (through "
-                "the parent proxy) and its citation checks all ran under it")
+        return ("ENGINE_ISOLATION: AppContainer enforced for the worker; the parent handles provider calls "
+                "and verifies citations")
     return ("ENGINE_ISOLATION: disabled for this service (%s=off); the engine ran as an ordinary child process "
             "with the parent's own access" % ISOLATION_ENV)
 
@@ -588,7 +588,9 @@ def add_catalogue_leads(result, payload, manifest, request, selected, issuer, di
     snapshot = {entry["relativePath"]: (key, entry) for key, entry in manifest.items()}
     quoted = {item.get("relativePath") for item in result.get("evidence", [])}
     engine_files = set()
-    for unit in (payload or {}).get("candidates") or []:
+    payload = payload or {}
+    units = [] if payload.get("status") == "failed" else payload.get("candidates") or []
+    for unit in units:
         if isinstance(unit, dict) and isinstance(unit.get("file"), str) and unit.get("is_found") is not False:
             try:
                 engine_files.add(str(Path(unit["file"]).resolve()))
@@ -1262,7 +1264,16 @@ async def execute(job, request):
         # Which path runs is the fact the result reports: it is decided here, not inferred by a reader.
         isolated = isolation_required()
         if isolated:
-            payload = await run_isolated_async(job, request, child_request, work_dir, remaining(), diag)
+            try:
+                payload = await run_isolated_async(job, request, child_request, work_dir, remaining(), diag)
+            except (ContainerNoResult, ContainerFailed) as error:
+                # The worker stopped without a usable result. The authorized snapshot remains
+                # available to the parent until cleanup, including for bounded exact checking.
+                await stop(job)
+                facts = worker_failure(getattr(error, "exit_code", None), getattr(error, "reason", None))
+                job["failureCode"] = facts["code"]
+                diag.stage("job_deadline", job.get("id"), status="failed", reason=facts["code"])
+                payload = lifecycle_result(facts["code"], facts["reason"], facts["exitCode"])
         else:
             options = {"start_new_session": True} if os.name != "nt" else {}
             process = await asyncio.create_subprocess_exec(sys.executable, str(Path(__file__).with_name("worker.py")),
@@ -1281,8 +1292,9 @@ async def execute(job, request):
                 facts = worker_failure(process.returncode)
                 job["failureCode"] = facts["code"]
                 diag.stage("job_deadline", job.get("id"), status="failed", reason=facts["code"])
-                job["result"] = lifecycle_result(facts["code"], facts["reason"], facts["exitCode"])
-                return
+                payload = lifecycle_result(facts["code"], facts["reason"], facts["exitCode"])
+        if stop_requested():
+            raise asyncio.CancelledError()
         # Untrusted payload: every candidate is re-verified here against the original file.
         race = job.pop("budgetRace", None)
         if race:
@@ -1309,15 +1321,6 @@ async def execute(job, request):
         diag.stage("job_deadline", job.get("id"), status="deadline", reason="BUDGET_EXCEEDED",
                    calls=len(diag.in_flight()))
         job["result"] = terminal("partial", "BUDGET_EXCEEDED")
-    except (ContainerNoResult, ContainerFailed) as error:
-        # The container ran and produced no usable result. Keep the two worker outcomes apart from an
-        # isolation failure, and record only closed-set facts: an exit code and *why* no result was usable,
-        # never a stack or a message.
-        await stop(job)
-        facts = worker_failure(getattr(error, "exit_code", None), getattr(error, "reason", None))
-        job["failureCode"] = facts["code"]
-        diag.stage("job_deadline", job.get("id"), status="failed", reason=facts["code"])
-        job["result"] = lifecycle_result(facts["code"], facts["reason"], facts["exitCode"])
     except appcontainer.IsolationError:
         await stop(job)
         diag.stage("job_deadline", job.get("id"), status="failed", reason="ISOLATION_UNAVAILABLE")

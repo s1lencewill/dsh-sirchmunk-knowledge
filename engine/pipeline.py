@@ -661,24 +661,23 @@ def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=N
     container: the service does, and only the service can say whether it did. A caller that passes nothing
     makes no isolation claim, which is the honest default for an in-process harness.
     """
-    warnings = list(snapshot_warnings)
     if payload is None:
-        return {"status": "failed", "answer": "", "evidence": [],
-                "warnings": warnings + ["Worker returned no result"]}
-    warnings += list(payload.get("warnings") or [])
-    if payload.get("status") == "failed":
-        return {"status": "failed", "answer": "", "evidence": [], "warnings": warnings}
+        payload = {"status": "failed", "warnings": ["Worker returned no result"]}
+    warnings = list(snapshot_warnings) + list(payload.get("warnings") or [])
+    engine_failed = payload.get("status") == "failed"
     usage = payload.get("usage") or None
-    # Everything below ran to completion inside one engine path, so the "what this service does" line is
-    # always accurate and always attached; the isolation line is attached only when the caller supplied one.
     closing = [EXCERPTS_ONLY] + ([isolation] if isolation else [])
     if request["mode"] == "FILENAME_ONLY":
+        if engine_failed:
+            return {"status": "failed", "answer": "", "evidence": [], "warnings": warnings}
         return {"status": "partial", "answer": "", "evidence": [], "warnings": warnings + closing,
                 "matches": payload.get("matches") or [], "usage": usage}
-    evidence, quoted = verify_candidates(manifest, payload.get("candidates"), request.get("query"),
-                                         request["libraryId"], diag, payload.get("engineFacts"), handles)
-    if quoted:
-        warnings.append("ENGINE_SNIPPET_UNVERIFIED: %d citation(s) quoted directly from the source file" % quoted)
+    evidence = []
+    if not engine_failed:
+        evidence, quoted = verify_candidates(manifest, payload.get("candidates"), request.get("query"),
+                                             request["libraryId"], diag, payload.get("engineFacts"), handles)
+        if quoted:
+            warnings.append("ENGINE_SNIPPET_UNVERIFIED: %d citation(s) quoted directly from the source file" % quoted)
     start = time.monotonic()
     exact, limited = _supplement_exact(manifest, request, evidence, handles, can_search)
     if exact:
@@ -689,6 +688,10 @@ def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=N
     if diag is not None and (exact or limited):
         diag.record("exact_local_recall", calls=len(exact), elapsedMs=int((time.monotonic() - start) * 1000),
                     status="limited" if limited else "completed")
+    if engine_failed:
+        if not exact:
+            return {"status": "failed", "answer": "", "evidence": [], "warnings": warnings}
+        warnings.append("ENGINE_FAILED_LOCAL_EVIDENCE_ONLY: returned excerpts are from local exact checking after engine failure")
     incomplete = [item for item in evidence if item.get("excerptComplete") is False]
     if incomplete:
         # Say so instead of letting a quote that stops mid-sentence read as the whole statement.

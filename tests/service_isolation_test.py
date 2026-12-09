@@ -183,6 +183,63 @@ class IsolationTests(unittest.IsolatedAsyncioTestCase):
         # The facts survive into the job record's own isolation report, so a later reader sees the same number.
         self.assertEqual(job["isolation"]["exitCode"], 1)
 
+    async def test_deep_returns_readable_exact_excerpt_after_worker_failure(self):
+        original = self.root / "note-03.md"
+        excerpt = "The reaction with SO2 was measured at 298 K."
+        original.write_text("# synthetic\n\n" + excerpt + "\n", encoding="utf-8")
+        for behavior, payload, expected in (
+            ("crash", None, "WORKER_EXITED: NO_RESULT_FILE: exitCode=1"),
+            ("ok", {"status": "failed", "warnings": ["CONTAINER_ENTRY_FAILURE: REQUEST_TOO_LARGE"],
+                    "candidates": [{"file": str(original), "snippets": ["invented"]}]},
+             "CONTAINER_ENTRY_FAILURE: REQUEST_TOO_LARGE"),
+        ):
+            with self.subTest(behavior=behavior):
+                job = {"id": "local-after-failure", "result": None}
+                request = dict(self.request("DEEP"), query="What was measured with SO2?", workspace=str(self.root))
+                state, jobs, grants, env = self.isolated(FakeContainer(behavior, payload))
+                with state, jobs, grants, env, patch.object(service.model_proxy, "provider_from_environment",
+                                                            return_value={"model": "offline-test"}):
+                    await service.execute(job, request)
+                result = job["result"]
+                self.assertEqual(result["status"], "partial")
+                self.assertEqual(result["answer"], "")
+                self.assertIn(expected, result["warnings"])
+                self.assertTrue(any(w.startswith("ENGINE_FAILED_LOCAL_EVIDENCE_ONLY:") for w in result["warnings"]))
+                item, = result["evidence"]
+                self.assertEqual(item["excerpt"], excerpt)
+                self.assertEqual(item["excerptSource"], "source-window")
+                self.assertEqual(item["fallbackReason"], "exact-local-match")
+                self.assertTrue(item["sourceCard"]["status"]["locationVerified"])
+                self.assertTrue(item["fileHandle"])
+                self.assertEqual(original.read_text(encoding="utf-8")[item["startChar"]:item["endChar"]], excerpt)
+                self.assertTrue(job["workDirRemoved"])
+
+    async def test_deep_without_exact_match_keeps_worker_failure(self):
+        job = {"id": "no-hit-after-failure", "result": None}
+        state, jobs, grants, env = self.isolated(FakeContainer("crash"))
+        with state, jobs, grants, env, patch.object(service.model_proxy, "provider_from_environment",
+                                                   return_value={"model": "offline-test"}):
+            await service.execute(job, dict(self.request("DEEP"), query="What was measured with SO2?"))
+        self.assertEqual(job["result"]["status"], "failed")
+        self.assertEqual(job["result"]["evidence"], [])
+        self.assertEqual(job["result"]["warnings"], ["WORKER_EXITED: NO_RESULT_FILE: exitCode=1"])
+
+    async def test_cancellation_at_worker_failure_skips_exact_lookup(self):
+        async def cancelled_worker(job, *_args):
+            job["state"] = service.STATE_CANCELLING
+            raise service.ContainerFailed("synthetic worker exit", exit_code=1)
+
+        job = {"id": "cancel-after-worker-failure", "result": None}
+        with patch.object(service, "isolation_required", return_value=True), \
+             patch.object(service, "run_isolated_async", side_effect=cancelled_worker), \
+             patch.object(service, "finalize") as finalize:
+            await service.execute(job, self.request("DEEP"))
+
+        finalize.assert_not_called()
+        self.assertEqual(job["result"]["status"], "cancelled")
+        self.assertEqual(job["result"]["evidence"], [])
+        self.assertTrue(job["workDirRemoved"])
+
     async def test_an_isolated_job_says_so_in_its_own_result(self):
         # The result the model reads must describe the posture this job actually ran under. The service is the
         # only layer that knows, which is why the line is derived from the code path here and not asserted as a
