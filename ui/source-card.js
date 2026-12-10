@@ -434,6 +434,8 @@ window.__ModuleLoader__.load({
     function PdfEnhancement({sessionId,libraryId,onClose,onPreview,initialDocument}) {
       const [legacy,setLegacy]=React.useState(false),[provider,setProvider]=React.useState('mineru-cloud');
       const [probe,setProbe]=React.useState(null),[files,setFiles]=React.useState([]),[selected,setSelected]=React.useState(initialDocument?[initialDocument]:[]);
+      const [probeCheck,setProbeCheck]=React.useState(null);
+      const probeRequest=React.useRef(null);
       const [options,setOptions]=React.useState({ocr:true,resultKey:''}),[plan,setPlan]=React.useState(null);
       const [jobs,setJobs]=React.useState([]),[busy,setBusy]=React.useState(false),[notice,setNotice]=React.useState('');
       const [unmatched,setUnmatched]=React.useState(null);
@@ -442,6 +444,7 @@ window.__ModuleLoader__.load({
       React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
       const dsh=provider==='dsh-pdf-mineru',manualKey=dsh?options.resultKey.trim():'';
       const cloud=provider==='mineru-cloud';
+      const checking=probeCheck?.status==='checking';
       const alreadyApplied=plan?.files.length>0&&plan.files.every(file=>file.applied);
       const appliedInPlan=plan?.files.filter(file=>file.applied).length||0;
       const needsToken=plan?.providerId==='mineru-cloud'&&plan.files.some(file=>file.action!=='cached');
@@ -473,11 +476,37 @@ window.__ModuleLoader__.load({
         if(!legacy)refresh();
         return ()=>{controller.abort();clearTimeout(timer);};
       },[sessionId,libraryId,legacy]);
-      React.useEffect(()=>{
+      const cancelProviderCheck=()=>{
+        const previous=probeRequest.current;
+        probeRequest.current=null;
+        previous?.abort();
+      };
+      const checkProvider=async(manual=false)=>{
+        if(probeRequest.current)return;
         const controller=new AbortController();
-        if(!legacy)call('providerProbe',{providerId:provider},controller.signal).then(v=>{if(!controller.signal.aborted)setProbe(v);})
-          .catch(error=>{if(!controller.signal.aborted)showError(error);});
-        return ()=>controller.abort();
+        probeRequest.current=controller;
+        setProbeCheck({status:'checking'});
+        try{
+          const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(25000)]);
+          const value=await call('providerProbe',{providerId:provider},signal);
+          signal.throwIfAborted();
+          if(typeof value?.available!=='boolean')throw Error('LIBRARY_ACTION_FAILED');
+          setProbe(value);
+          const time=manual?new Date().toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}):null;
+          setProbeCheck({status:'checked',time});
+        }catch(error){
+          if(controller.signal.aborted)return;
+          setProbe(null);
+          const message=error?.name==='TimeoutError'?'检查超时。请确认服务已启动后重试。':
+            PROVIDER_ERRORS[error?.message]||LIBRARY_ERRORS[error?.message]||'无法取得检查结果。请确认知识库服务已启动后重试。';
+          setProbeCheck({status:'failed',message});
+        }finally{
+          if(probeRequest.current===controller)probeRequest.current=null;
+        }
+      };
+      React.useEffect(()=>{
+        if(!legacy)void checkProvider();
+        return cancelProviderCheck;
       },[sessionId,libraryId,provider,legacy]);
       const run=async(action,fields,onSuccess)=>{
         setBusy(true);setNotice('正在处理…');
@@ -498,8 +527,17 @@ window.__ModuleLoader__.load({
           });
       };
       const localInference=probe?.inference==='local-reported'?'本机服务报告使用本地推理。':probe?.inference==='remote'?'本机服务配置了远端推理。':'本机服务是否转发推理尚未确认。';
+      let probeMessage='';
+      if(checking)probeMessage=cloud?'正在读取本机 MinerU 配置…':'正在检查所选解析方式…';
+      else if(probeCheck?.status==='failed')probeMessage='检查失败 · '+probeCheck.message;
+      else if(probe){
+        const prefix=probeCheck?.time?`检查完成 ${probeCheck.time} · `:'';
+        if(!probe.available)probeMessage=prefix+(PROVIDER_ERRORS[probe.code]||'当前不可用。');
+        else if(cloud)probeMessage=prefix+(probe.tokenConfigured?'Token 已配置。有效性将在实际请求中确认。':'尚未配置 MinerU Token，请在下方设置。');
+        else probeMessage=prefix+'当前解析方式可用。';
+      }
       const chooseProvider=id=>{
-        dropPlan();setProbe(null);setUnmatched(null);setNotice('');setToken('');setProvider(id);setOptions(v=>({...v,resultKey:''}));
+        cancelProviderCheck();dropPlan();setProbe(null);setProbeCheck(null);setUnmatched(null);setNotice('');setToken('');setProvider(id);setOptions(v=>({...v,resultKey:''}));
       };
       if(legacy)return h(LegacyPdfEnhancement,{sessionId,libraryId,onClose:()=>setLegacy(false),onPreview,
         archiveOnly:legacy==='archive',initialSelection:selected.length===1?selected:[]});
@@ -510,8 +548,10 @@ window.__ModuleLoader__.load({
             h('input',{type:'radio',name:'kw-provider-'+sessionId+'-'+libraryId,checked:id===provider,onChange:()=>chooseProvider(id)}),label))),
         !probe?h('p',{className:'kw-pdf-meta'},dsh?'从已解析的结果中匹配原件，导入时无需上传。':
           provider==='local-mineru'?'检查本机服务和推理去向后，再查看提交清单。':'确认清单后才会向 MinerU 提交整份 PDF。'):null,
-        h('button',{type:'button',disabled:busy,onClick:()=>run('providerProbe',{providerId:provider},setProbe)},cloud?'检查配置':'检查可用性'),
-        probe&&!probe.available?h('p',{role:'status'},PROVIDER_ERRORS[probe.code]||'当前不可用。'):null,
+        h('div',{className:'kw-pdf-check'},
+          h('button',{type:'button',disabled:busy||checking,'aria-busy':checking,onClick:()=>checkProvider(true)},
+            checking?'检查中…':cloud?'检查配置':'检查可用性'),
+          h('p',{role:'status',className:'kw-pdf-meta'},probeMessage)),
         probe?.available?h('p',null,dsh?'已识别「MinerU PDF 阅读」。这里从本对话导入已有解析结果。':
           cloud?'勾选 PDF 后查看处理清单。需要上传时，确认后才会发送给 MinerU。':
             provider==='official-mineru-mcp'?'将通过本机 MCP 服务发送整份 PDF 至 MinerU（mineru.net）。':`文件将提交到 ${probe.destination}。${localInference}`):null,
@@ -519,14 +559,14 @@ window.__ModuleLoader__.load({
           probe.canSaveToken?h('div',null,
             h('label',null,'知识库 MinerU Token',h('input',{type:'password','aria-label':'知识库 MinerU Token',autoComplete:'off',
               maxLength:2048,value:token,disabled:busy,onChange:e=>setToken(e.target.value)})),
-            h('button',{type:'button',disabled:busy||!token.trim(),onClick:()=>{
+             h('button',{type:'button',disabled:busy||checking||!token.trim(),onClick:()=>{
               const value=token.trim();
               setToken('');
-              run('providerCloudCredential',{token:value},updated=>{setProbe(updated);setNotice('Token 已保存。');});
+               run('providerCloudCredential',{token:value},updated=>{setProbe(updated);setProbeCheck(null);setNotice('Token 已保存。');});
             }},'保存 Token')):h('p',null,'此宿主的凭据存储不可写，可通过本机知识库服务配置 Token。')):null,
         probe?.available?h('details',null,h('summary',null,'接口与产物'),h('p',null,'适配器 '+probe.adapterVersion+
           (probe.serviceVersion?' · 服务接口 '+probe.serviceVersion:'')+(probe.parserVersion?' · 解析器版本 '+probe.parserVersion:'')),
-          h('p',null,Object.entries({text:'正文',pages:'页码',images:'图片',regions:'区域坐标'}).map(([k,label])=>label+' '+({supported:'支持',conditional:'以校验结果为准',unavailable:'不支持'})[probe.capabilities[k]]).join(' · '))):null,
+          h('p',null,Object.entries({text:'正文',pages:'页码',images:'图片',regions:'区域坐标'}).map(([k,label])=>label+' '+(({supported:'支持',conditional:'以校验结果为准',unavailable:'不支持'})[probe.capabilities?.[k]]||'未确认')).join(' · '))):null,
         dsh&&probe?.available&&probe.sessionActivity?h('div',{role:'status'},
           h('p',null,PDF_ACTIVITY[probe.sessionActivity.state]),
           probe.sessionActivity.localPages>0?h('p',null,`本对话查看原页 ${probe.sessionActivity.localPages} 次。原页查看不会生成增强解析结果。`):null):null,
@@ -536,7 +576,7 @@ window.__ModuleLoader__.load({
         h('div',{'aria-live':'polite'},!plan&&(selectedApplied||selectedParsed)?h('p',{className:'kw-pdf-success'},
           [selectedApplied?`${selectedApplied} 份已入库，遇到相同结果会跳过。`:null,
            selectedParsed?`${selectedParsed} 份已解析、待入库。匹配当前设置时可复用结果。`:null].filter(Boolean).join(' ')):null),
-        h('button',{type:'button',disabled:busy||!!plan||!probe?.available||!selected.length||!validKey,onClick:prepared},dsh?'预览导入':cloud?'查看处理清单':'预览解析计划'),
+        h('button',{type:'button',disabled:busy||checking||!!plan||!probe?.available||!selected.length||!validKey,onClick:prepared},dsh?'预览导入':cloud?'查看处理清单':'预览解析计划'),
         dsh?h('details',null,h('summary',null,'高级 · 手工导入单份结果'),
           h('label',null,'结果缓存键（64 位，可留空）',h('input',{'aria-label':'结果缓存键',maxLength:64,value:options.resultKey,disabled:busy||!!plan,
             onChange:e=>{setUnmatched(null);setOptions(v=>({...v,resultKey:e.target.value}));}})),
@@ -553,7 +593,7 @@ window.__ModuleLoader__.load({
           !plan.startAvailable?h('p',null,'已有提交的受理状态不明，请核对原任务。本插件不会自动重传。'):null,
           needsToken&&!probe?.tokenConfigured?h('p',null,'请先配置 MinerU Token。'):null,
           alreadyApplied?h('button',{type:'button',className:'kw-primary',disabled:busy,onClick:dropPlan},'完成'):
-          h('button',{type:'button',className:'kw-primary',disabled:busy||!plan.startAvailable||(needsToken&&!probe?.tokenConfigured),
+          h('button',{type:'button',className:'kw-primary',disabled:busy||checking||!probe?.available||!plan.startAvailable||(needsToken&&!probe?.tokenConfigured),
             onClick:()=>run('providerStart',{planId:plan.planId,providerId:plan.providerId,uploadConsent:true},()=>{
               setPlan(null);setNotice('任务已登记。可以关闭面板，之后回到本会话查看结果。');
             })},plan.uploadCount?(cloud?'确认上传并解析':'确认提交整份 PDF'):'确认开始处理'),
@@ -1045,6 +1085,7 @@ window.__ModuleLoader__.load({
       .kw-pdf-file{display:flex;align-items:baseline;justify-content:space-between;gap:8px}.kw-pdf-file>span:first-child{min-width:0;flex:1}
       .kw .kw-pdf-badge,.kw-pdf-state{font-size:12px;text-align:right}.kw .kw-pdf-badge{color:var(--kw-accent);white-space:nowrap}
       .kw-pdf-state,.kw-pdf-meta,.kw-pdf-details{color:var(--kw-muted)}.kw-pdf-details{margin-top:8px}.kw-pdf-details summary{cursor:pointer}
+      .kw-pdf-check{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:8px 0}.kw-pdf-check p{margin:0;overflow-wrap:anywhere}.kw-pdf-check p:empty{display:none}
       .kw-pdf-details code{overflow-wrap:anywhere}.kw-pdf-review{overflow-wrap:anywhere}
       .kw .kw-pdf-success{border:1px solid color-mix(in srgb,var(--kw-accent) 28%,var(--kw-border));border-radius:8px;padding:10px 12px;background:color-mix(in srgb,var(--kw-accent) 9%,var(--kw-bg))}.kw-pdf-success h3{color:var(--kw-accent)}
       .kw-source-scope,.kw-management-top{padding:12px 16px;border-bottom:1px solid var(--kw-border)}

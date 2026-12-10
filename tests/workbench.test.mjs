@@ -101,6 +101,84 @@ test('copy preserves the exact excerpt and separates provenance from document te
  }finally{globalThis.fetch=oldFetch;if(oldNavigator)Object.defineProperty(globalThis,'navigator',oldNavigator);else delete globalThis.navigator;}
 });
 
+test('checking cloud configuration shows progress and confirms even an unchanged result',async()=>{
+ const h=harness(),oldFetch=globalThis.fetch,requests=[];
+ const probe={available:true,tokenConfigured:true,adapterVersion:'fixture'};
+ let resolveManual;
+ globalThis.fetch=async(url,options)=>{
+  const body=JSON.parse(options.body);requests.push(body);
+  if(body.libraryAction==='pdfFiles')return {ok:true,json:async()=>({pdfs:[]})};
+  if(body.libraryAction==='providerStatus')return {ok:true,json:async()=>({jobs:[]})};
+  assert.equal(body.libraryAction,'providerProbe');
+  if(requests.filter(r=>r.libraryAction==='providerProbe').length>1)await new Promise(resolve=>{resolveManual=resolve;});
+  return {ok:true,json:async()=>probe};
+ };
+ const props={sessionId:'session-a',libraryId:'A'};
+ const render=()=>h.render(h.exports.PdfEnhancement,props),cleanup=[];
+ try{
+  render();for(const {fn} of h.effects)cleanup.push(fn());
+  await new Promise(setImmediate);
+  const click=button(render(),'检查配置').props.onClick;
+  const manual=click();await click();
+  let view=render();
+  assert.equal(button(view,'检查中…').props.disabled,true);
+  assert.match(view.text,/正在读取本机 MinerU 配置/);
+  assert.equal(requests.filter(r=>r.libraryAction==='providerProbe').length,2);
+  resolveManual();await manual;
+  view=render();
+  assert.equal(button(view,'检查配置').props.disabled,false);
+  const status=view.nodes.find(node=>node.props.className==='kw-pdf-check').children[1];
+  assert.equal(status.props.role,'status');
+  assert.match(status.children[0],/检查完成 .*Token 已配置。有效性将在实际请求中确认。/);
+  assert.deepEqual(requests.filter(r=>r.libraryAction==='providerProbe'),Array.from({length:2},()=>({
+    libraryAction:'providerProbe',libraryId:'A',providerId:'mineru-cloud',
+  })));
+ }finally{for(const fn of cleanup)fn?.();globalThis.fetch=oldFetch;}
+});
+
+test('provider checks ignore old responses and show actionable errors, timeouts and retries',async()=>{
+ const h=harness(),oldFetch=globalThis.fetch;
+ let closedCloud,cloudSignal,cloudCalls=0,localCalls=0;
+ const probe={available:true,tokenConfigured:true,adapterVersion:'fixture'};
+ globalThis.fetch=async(url,options)=>{
+  const body=JSON.parse(options.body);
+  if(body.libraryAction==='pdfFiles')return {ok:true,json:async()=>({pdfs:[]})};
+  if(body.libraryAction==='providerStatus')return {ok:true,json:async()=>({jobs:[]})};
+  assert.equal(body.libraryAction,'providerProbe');
+  if(body.providerId==='mineru-cloud'){
+   if(++cloudCalls===2){cloudSignal=options.signal;await new Promise(resolve=>{closedCloud=resolve;});}
+   return {ok:true,json:async()=>probe};
+  }
+  assert.equal(body.providerId,'local-mineru');
+  switch(++localCalls){
+   case 1:return {ok:true,json:async()=>({available:false,code:'MINERU_LOCAL_MODEL_UNAVAILABLE'})};
+   case 2:return {ok:false,json:async()=>({code:'BUILD_MISMATCH'})};
+   case 3:throw new DOMException('synthetic timeout','TimeoutError');
+   default:return {ok:true,json:async()=>({available:true,adapterVersion:'fixture',destination:'127.0.0.1',inference:'local-reported'})};
+  }
+ };
+ const props={sessionId:'session-a',libraryId:'A'};
+ const render=()=>h.render(h.exports.PdfEnhancement,props),cleanup=[];
+ try{
+  render();for(const {fn} of h.effects)cleanup.push(fn());
+  await new Promise(setImmediate);
+  const cloud=button(render(),'检查配置').props.onClick();
+  render().nodes.find(node=>node.type==='label'&&node.children.includes('本地 MinerU')).children[0].props.onChange();
+  assert.equal(cloudSignal.aborted,true);
+  cleanup.at(-1)();render();cleanup.push(h.effects.at(-1).fn());
+  await new Promise(setImmediate);
+  closedCloud();await cloud;
+  assert.match(render().text,/服务尚未提供选定档位/);
+  assert.doesNotMatch(render().text,/Token 已配置/);
+  await button(render(),'检查可用性').props.onClick();
+  assert.match(render().text,/检查失败 · 组件版本不一致/);
+  await button(render(),'检查可用性').props.onClick();
+  assert.match(render().text,/检查失败 · 检查超时/);
+  await button(render(),'检查可用性').props.onClick();
+  assert.match(render().text,/检查完成 .*当前解析方式可用/);
+ }finally{for(const fn of cleanup)fn?.();globalThis.fetch=oldFetch;}
+});
+
 test('published cached PDF results show completion and need no new task',async()=>{
  const h=harness(),oldFetch=globalThis.fetch,actions=[];
  const file={id:'pdf-a',name:'fixture.pdf',bytes:300,enhancementApplied:true},row={name:file.name,applied:true,state:'succeeded',reusedResult:true,taskId:'fixture-task'};
