@@ -25,6 +25,7 @@ import assert from 'node:assert/strict';
 import { KnowledgeServiceError } from '../lib/failures.js';
 import { definitions } from '../lib/index.js';
 import { MAX_REFERENCES, ReferenceStore, isReferenceId } from '../lib/refs.js';
+import { TurnLedger } from '../lib/turnlimit.js';
 
 const LONG_HANDLE = 'krh1.' + 'A'.repeat(258) + '.sGi33dJc0wS6eJc5Bq0PwQ2nJ9xWz1rT4vY7bN0mK8h';
 const LONG_CURSOR = 'krc1.' + 'B'.repeat(258) + '.Zz11dJc0wS6eJc5Bq0PwQ2nJ9xWz1rT4vY7bN0mK8h';
@@ -162,6 +163,87 @@ function fakeClient(overrides = {}) {
 function harness(client) {
   return new Map(definitions(client).map(tool => [tool.name, tool]));
 }
+
+test('only readable title leads display jointly available turn and session slots', async () => {
+  for (const [max, sessionReadsRemaining, expected] of [[2, 40, 1], [6, 2, 2], [1, 40, 0],
+    [6, 0, 0], [6, undefined, null], [6, -1, null]]) {
+    const client = { search: async () => ({ status: 'partial', sessionReadsRemaining,
+      evidence: [{ fileHandle: LONG_HANDLE, excerpt: 'measured text' }],
+      relatedDocuments: [{ fileHandle: LONG_HANDLE }, { fileHandle: LONG_HANDLE_B },
+        { fileHandle: 'invalid', readOpportunity: 'unverified' }],
+    }) };
+    const search = definitions(client, undefined, undefined, new TurnLedger({ max })).find(t => t.name === 'knowledge_search');
+    const args = { libraryId: 'lib', query: 'q' };
+    const raw = await search.execute(args, exec());
+    const shown = JSON.parse(search.output.render(args, raw)[0].text);
+    assert.equal('sessionReadsRemaining' in shown, false);
+    assert.equal('readOpportunity' in shown.evidence[0], false);
+    assert.equal('readOpportunity' in shown.relatedDocuments[2], false);
+    if (expected > 0) {
+      assert.deepEqual(shown.nextEvidenceAction.read.arguments,
+        shown.relatedDocuments.slice(0, 2).map(({readRef}) => ({ref: readRef})));
+    } else {
+      assert.equal(shown.nextEvidenceAction, undefined);
+    }
+    for (const lead of shown.relatedDocuments.slice(0, 2)) {
+      assert.ok(isReferenceId(lead.readRef));
+      assert.equal(lead.readOpportunity, expected === null ? undefined :
+        `本轮最多可再调用 knowledge_read ${expected} 次（所有题名线索共享）。`);
+    }
+  }
+});
+
+test('the first search offers one native read or final text without spending the read', async () => {
+  const messages = [];
+  const ctx = {...exec(), deferContext: m => messages.push(m)};
+  let reads = 0;
+  const client = {
+    search: async () => ({status: 'partial', sessionReadsRemaining: 1, relatedDocuments: [{fileHandle: LONG_HANDLE}]}),
+    read: async () => { reads++; throw new Error('controlled offline read failure'); },
+  };
+  const tools = harness(client);
+  const args = {libraryId: 'lib', query: 'measurement'};
+  const first = await tools.get('knowledge_search').execute(args, ctx);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].source.kind, 'knowledge-evidence-choice');
+  assert.equal(reads, 0);
+  assert.equal(first.budget.used, 1);
+  const [choice] = first.nextEvidenceAction.read.arguments;
+  await assert.rejects(tools.get('knowledge_read').execute(choice, ctx));
+  assert.equal(reads, 1);
+  const later = await tools.get('knowledge_search').execute(args, ctx);
+  assert.equal(later.nextEvidenceAction, undefined);
+  assert.equal(messages.length, 1);
+});
+
+test('the answer option gets its numbers from measured passages, excluding an unread title', async () => {
+  const card = {libraryId: 'lib', relativePath: 'experiment.md', sourceVersion: 'v1',
+    location: {startLine: 1, endLine: 1, startChar: 0, endChar: 12},
+    citationId: 'ksrc-0123456789abcdef', excerpt: 'Measured response.', citationOrigin: 'engine'};
+  const {client, reads} = fakeClient({search: {
+    status: 'partial', sessionReadsRemaining: 1,
+    evidence: [{sourceCard: card, excerpt: card.excerpt}, {excerpt: 'No mapped citation.'}],
+    relatedDocuments: [{fileHandle: LONG_HANDLE, title: 'Another measurement', number: 99}],
+  }});
+  const result = await harness(client).get('knowledge_search').execute({libraryId: 'lib', query: 'response'}, exec());
+  assert.deepEqual(result.nextEvidenceAction.answer.citationNumbers, [1]);
+  assert.deepEqual(result.nextEvidenceAction.read.arguments, [{ref: result.relatedDocuments[0].readRef}]);
+  assert.equal(reads.length, 0);
+});
+
+test('a parallel call can spend the last slot before the search returns its title leads', async () => {
+  let finishSearch;
+  const pending = new Promise(resolve => { finishSearch = resolve; });
+  const { client } = fakeClient({ search: () => pending });
+  const tools = definitions(client, undefined, undefined, new TurnLedger({ max: 2 }));
+  const ctx = exec();
+  const search = tools.find(t => t.name === 'knowledge_search').execute({ libraryId: 'lib', query: 'q' }, ctx);
+  await tools.find(t => t.name === 'knowledge_list_libraries').execute({}, ctx);
+  finishSearch({ status: 'partial', sessionReadsRemaining: 40, relatedDocuments: [{ fileHandle: LONG_HANDLE }] });
+  const result = await search;
+  assert.equal(result.budget.remaining, 1, 'the search keeps its historical admission ordinal');
+  assert.match(result.relatedDocuments[0].readOpportunity, /knowledge_read 0 次/);
+});
 
 test('no long signed token ever leaves a tool result', async () => {
   const { client } = fakeClient();

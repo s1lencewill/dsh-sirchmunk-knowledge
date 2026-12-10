@@ -35,6 +35,9 @@ const ROUTING = [
   '  knowledge_find_documents. It searches the local catalogue without the engine and without a model call,',
   '  and returns identity plus a short `readRef`.',
   '- You have a content question ("what does the library say about X"): call knowledge_search.',
+  '  Read contextBefore, excerpt, contextAfter in order when present. The adjacent text was verified',
+  '  in the same document version. Check whose experiment it describes, its units, scope and negation',
+  '  before citing it with the hit number. Read further if a condition is still missing.',
   '- You hold a citation and it stops mid-statement, or a needed condition, unit, definition, negation',
   '  or comparison is missing: call knowledge_read for that file before answering.',
   '- You already have enough evidence to answer: answer. Do not spend calls to make the picture look more',
@@ -136,7 +139,9 @@ const BOUNDARIES = [
   'Each turn allows a bounded number of knowledge-tool calls (a few, not dozens). Every knowledge result',
   'reports the accounting as `budget`: `used` / `max`, `remaining`, and the counting basis - `used` counts',
   '**attempts**, including attempts the plugin refused, so a refusal still spends the turn\'s number. Read it:',
-  'when `remaining` is 1 or 0, answering from what you already hold is worth more than one more lookup.',
+  'Use the latest budget for this turn. `remaining: 1` allows one more knowledge-tool attempt; a necessary',
+  'local read can use that attempt. At zero or on a terminal stop, answer from the evidence already held.',
+  'Only report a limit as exhausted when its own counter or a refusal confirms that specific limit.',
   '',
   'A result also carries `budget.model`, and it is **not** the same quantity. Its `scope` is `"host-process"`:',
   'the host\'s `llm/stream` hook carries no session identity, so that counter covers every session and every',
@@ -206,7 +211,10 @@ export function protocolText(): string {
     'Never use source-as-above in place of an exact citation. If only one side of a comparison is supported, give that partial conclusion and name the other side as unverified. Do not fill gaps with model knowledge and present it as library evidence.',
     'Do not put paths, hashes, citationId, kref, debug records, raw warning codes or self-counted tool totals in answer prose. Explain material restrictions in ordinary language; the panel retains raw warnings and program-scoped accounting. Reference entries should be readable titles and trustworthy pages/lines, without machine identifiers. Detailed coordinates and versions belong in audit export.',
     'For a content question use Sirchmunk search. Omit libraryId when the user selected a session library. If the search reports that there is no selected library and user intent does not identify a library, ask the user to choose beside the composer. Never assume the first listed library. For a known title or DOI use the local catalogue. Zero catalogue matches does not prove content absence.',
-    'For a question about whether a factor changes a process, preserve the process, reactants or systems, and measured quantity in the search. Titles may name the process without naming the factor. Examine the returned evidence and relatedDocuments in the selected library. If the excerpts cover a different process or only general effects, use the most relevant title lead readRef to read the original abstract or results before another broad search. Title leads are zero-provider local discovery and carry no citation numbers. Use targeted object terms if neither path yielded a direct candidate.'
+    'For a question about whether a factor changes a process, preserve the process, reactants or systems, and measured quantity in the search. Titles may name the process without naming the factor. Title leads in relatedDocuments are discovery cues and carry no citation numbers.',
+    'Before your first sentence, compare the subject and quantity of the proposed claim with what the cited experiment actually measured. A change in a combined rate establishes a change in the total. Listing contributors does not measure any one contributor’s response. To attribute the change to one process, find a passage that isolates or explicitly attributes the response to that process.',
+    'If attribution is missing and an unread relatedDocuments lead studies the target process, use one available read before final prose: call knowledge_read with ref set to that lead’s readRef. Reassess using the returned passage. When evidence already establishes the target response, answer directly within the measured conditions; report a direction only if the passage gives it.',
+    'Open with the most specific directly measured result relevant to the question and cite it in that first sentence. A rate response can be known even when its sign, size or cumulative yield is unknown: qualify those separately. After an unsuccessful or unavailable read, state exactly which attribution is still missing and which observation stands. An unestablished response is not a measured negative.'
   ].join('\n')].join('\n\n');
 }
 

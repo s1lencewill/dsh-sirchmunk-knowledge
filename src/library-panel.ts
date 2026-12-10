@@ -2,9 +2,14 @@
 import { RUNNING_BUILD, requireCompatibleService } from './build.js';
 import { LibrarySelection } from './selection.js';
 import { randomUUID } from 'node:crypto';
+import { KnowledgeClient } from './client.js';
+import { classifyFailure, FAILURE_CODES } from './failures.js';
+import { isReferenceId, type ReferenceStore } from './refs.js';
+import type { SourceCard } from './contracts.js';
 export const LIBRARY_CODES=new Set(['BUILD_MISMATCH','SESSION_UNAVAILABLE','SERVICE_UNAVAILABLE','INVALID_LIBRARY_ACTION','LIBRARY_NOT_VISIBLE','FOLDER_INVALID','NAME_INVALID','UPDATE_UNAVAILABLE','UPDATE_WORKSPACE_MISMATCH','FOLDER_OUTSIDE_WORKSPACE','FOLDER_OVERLAPS_STORAGE','LINK_NOT_ALLOWED','WORKSPACE_TOO_BROAD','LIBRARY_CAPACITY_EXCEEDED','SOURCE_CHANGED','CONFIG_INVALID','PREVIEW_LIMIT','CONSENT_REQUIRED','PREVIEW_EXPIRED','PREVIEW_FOREIGN','PREFLIGHT_FAILED','PUBLISH_BUSY','CONFIG_CHANGED','LOCAL_BUILD_FAILED','LIBRARY_ACTION_FAILED','SELECTION_FILE_UNREADABLE','SELECTION_NOT_SAVED']);
 LIBRARY_CODES.add('SELECTION_BUSY');
 const ACTIONS=new Set(['select','default','folders','preview','publish','cancel','refresh','remove','inventory','pdfPage','pdfTarget','composerIntent','dismissComposerIntent',
+  'readTitleLead',
   'pdfFiles','mineruImport','mineruPlan','mineruStart','mineruCancel','mineruApply',
   'providerProbe','providerPlan','providerStart','providerStatus','providerCancel','providerPreview','providerCloudCredential']);
 const FIELDS=new Set(['libraryAction','libraryId','root','name','previewId','consent','reference','page','fullPage',
@@ -19,6 +24,7 @@ for(const code of ['MINERU_PROVIDER_CONFIG_INVALID','MINERU_PROVIDER_NOT_CONFIGU
   'MINERU_MCP_TOOL_MISSING','MINERU_MCP_SCHEMA_INCOMPATIBLE','MINERU_MCP_PROTOCOL','MINERU_MCP_REQUEST_FAILED',
   'MINERU_MCP_INPUT_LIMIT','MINERU_DESTINATION_INVALID','MINERU_SUBMISSION_UNKNOWN','MINERU_JOB_INVALID','MINERU_RESULT_INVALID']) LIBRARY_CODES.add(code);
 LIBRARY_CODES.add('MINERU_DSH_SESSION_RESULT_MISSING');
+for (const code of FAILURE_CODES) LIBRARY_CODES.add(code);
 for (const code of ['MINERU_AUTHENTICATION_FAILED','MINERU_ARCHIVE_DOWNLOAD_FAILED','MINERU_CREDENTIAL_UNAVAILABLE',
   'MINERU_CREDENTIAL_INVALID','MINERU_CREDENTIAL_NOT_SAVED']) LIBRARY_CODES.add(code);
 
@@ -86,7 +92,39 @@ export class LibraryPanel {
   sessions: any = null;
   credentials?: CloudCredentials;
   private readonly intents=new Map<string,{id:string;question:string;matches:string[];expires:number}>();
-  constructor(private selection: LibrarySelection, private endpoint:()=>{url:string;token:string}) {}
+  private readonly reads = new Map<string, Promise<{card: SourceCard; nextRef: string | null}>>();
+  constructor(private selection: LibrarySelection, private endpoint:()=>{url:string;token:string}, private refs?: ReferenceStore) {}
+  private async readTitleLead(context: {session: string; workspace: string}, ref: unknown) {
+    if (!isReferenceId(ref)) throw Error('INVALID_LIBRARY_ACTION');
+    const store = this.refs;
+    if (!store) throw Error('KNOWLEDGE_READ_REF_UNKNOWN');
+    const resolved = store.resolve(ref, context);
+    if (!resolved.ok) throw Error(resolved.reason === 'foreign' ? 'KNOWLEDGE_READ_REF_FOREIGN' : 'KNOWLEDGE_READ_REF_UNKNOWN');
+    const target = resolved.target;
+    try {
+      this.selection.assertAllowed(context.session, target.libraryId);
+      const pending = this.reads.get(ref);
+      if (pending) return await pending;
+      const {url, token} = this.endpoint();
+      const request = new KnowledgeClient(url, token).read(context.workspace, context.session, {
+        libraryId: target.libraryId, sourceVersion: target.sourceVersion ?? undefined,
+        ...(target.kind === 'handle' ? {fileHandle: target.token} : {cursor: target.token}),
+      }).then(window => {
+        this.selection.assertAllowed(context.session, target.libraryId);
+        const card = window.sourceCard;
+        if (!card || !window.locationVerified || !card.status.locationVerified || !card.location
+          || card.citationOrigin !== 'read' || card.libraryId !== target.libraryId || card.excerpt !== window.excerpt
+          || card.sourceVersion !== window.sourceVersion || (target.sourceVersion && target.sourceVersion !== window.sourceVersion)) {
+          throw Error('Unverified read window');
+        }
+        const nextRef = window.hasMore && window.nextCursor ? store.issue({...target,
+          kind: 'cursor', token: window.nextCursor, sourceVersion: window.sourceVersion}) : null;
+        return {card, nextRef};
+      }).finally(() => this.reads.delete(ref));
+      this.reads.set(ref, request);
+      return await request;
+    } catch (error) { throw Error(classifyFailure(error).code); }
+  }
   openComposer(session:string, question='', matches:string[]=[]): void {
     this.intents.delete(session);
     this.intents.set(session,{id:randomUUID(),question,matches,expires:Date.now()+5*60_000});
@@ -138,7 +176,7 @@ export class LibraryPanel {
   }
   async act(id:string,value:any) {
     if(!value || Object.keys(value).some(k=>!FIELDS.has(k)) || !ACTIONS.has(value.libraryAction))throw Error('INVALID_LIBRARY_ACTION');
-    const fields: Record<string,string[]>={select:['libraryId'],default:['libraryId'],refresh:[],composerIntent:[],dismissComposerIntent:['intentId'],folders:['root'],preview:['libraryId','root','name'],publish:['previewId','consent'],cancel:['previewId'],remove:['libraryId','consent'],inventory:['libraryId'],pdfPage:['reference','page','fullPage'],pdfTarget:['reference','page'],
+    const fields: Record<string,string[]>={readTitleLead:['reference'],select:['libraryId'],default:['libraryId'],refresh:[],composerIntent:[],dismissComposerIntent:['intentId'],folders:['root'],preview:['libraryId','root','name'],publish:['previewId','consent'],cancel:['previewId'],remove:['libraryId','consent'],inventory:['libraryId'],pdfPage:['reference','page','fullPage'],pdfTarget:['reference','page'],
       pdfFiles:['libraryId','ocr'],mineruImport:['libraryId','documentIds','ocr','archivePath'],mineruPlan:['libraryId','documentIds','ocr'],
       mineruStart:['libraryId','planId','uploadConsent'],mineruCancel:['libraryId','planId'],mineruApply:['libraryId','documentIds','ocr'],
       providerProbe:['libraryId','providerId'],providerPlan:['libraryId','providerId','documentIds','ocr','resultKey'],
@@ -146,6 +184,7 @@ export class LibraryPanel {
       providerCloudCredential:['libraryId','token']};
     if(Object.keys(value).some(k=>k!=='libraryAction'&&!fields[value.libraryAction]?.includes(k)) || (value.libraryAction==='preview'&&value.libraryId!==undefined&&value.root!==undefined))throw Error('INVALID_LIBRARY_ACTION');
     const context=this.context(id);
+    if (value.libraryAction === 'readTitleLead') return this.readTitleLead(context, value.reference);
     if(value.libraryAction==='composerIntent'||value.libraryAction==='dismissComposerIntent') {
       const intent=this.intents.get(id);
       if(!intent||intent.expires<=Date.now()){this.intents.delete(id);return {intent:null};}

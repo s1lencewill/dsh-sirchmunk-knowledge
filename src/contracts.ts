@@ -65,7 +65,26 @@ export interface SourceStatus {
 
 /** Everything a UI needs to display one source without re-deriving it. Presentation only: a card adds
  * no evidentiary claim and never upgrades `status.support`. */
+export interface ContextPart {
+  text: string;
+  startChar: number;
+  endChar: number;
+  startLine: number;
+  endLine: number;
+  atFileEdge: boolean;
+  truncated: boolean;
+}
+
+export interface ContextWindow {
+  source: 'parent-verified';
+  before?: ContextPart;
+  after?: ContextPart;
+  stops: Record<'before' | 'after', string>;
+  location: SourceLocation;
+}
+
 export interface SourceCard {
+  contextWindow?: ContextWindow;
   citationId?: string;
   structureType?: 'metadata' | 'body' | 'code' | 'references' | 'unknown';
   bodyStartLine?: number | null;
@@ -90,6 +109,7 @@ export interface SourceCard {
 }
 
 export interface Evidence {
+  contextWindow?: ContextWindow;
   id: string;
   libraryId: string;
   relativePath: string;
@@ -123,7 +143,9 @@ export interface QueryResult {
   warnings: string[];
   /** Optional title-only leads from the authenticated catalogue; no excerpt or citation. */
   relatedDocuments?: Array<{ title: string; documentId?: string; source: 'catalogue-title'; sourceVersion: string;
-    engineCandidate: boolean; fileHandle?: string; readRef?: string }>;
+    engineCandidate: boolean; fileHandle?: string; readRef?: string; readOpportunity?: string }>;
+  /** Service-to-plugin snapshot, combined with the live turn budget before rendering title leads. */
+  sessionReadsRemaining?: number;
   relatedDocumentsNote?: string;
   /** The per-turn accounting this call was made under. Added by the plugin; never by the service. */
   budget?: TurnBudget;

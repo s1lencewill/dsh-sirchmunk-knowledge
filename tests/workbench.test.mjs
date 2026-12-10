@@ -11,6 +11,35 @@ const card={libraryId:'wiki',title:'方法说明',fileName:'note.md',sourceVersi
 const tree={groups:[{library:'wiki',documents:[{key:'doc1',title:card.title,cards:[card]}]}],failures:[],pending:0,budget:{used:2,max:6}};
 const props={sessionId:'session-a',active:true,tree,value:{kind:'source',card},runtime:{store:{select(){}}}};
 const button=(r,name)=>r.nodes.find(n=>n.type==='button'&&n.children.includes(name));
+test('a retained search result opens its original context after replay and copies the correct range',async()=>{
+ const {definitions}=await import('../lib/index.js');
+ const presenter=definitions({}).find(tool=>tool.name==='knowledge_search').output;
+ const original='温度🌡。\n命中。\n未测试更高值。';
+ const chars=Array.from(original);
+ const part=(a,b,startLine,endLine)=>({text:chars.slice(a,b).join(''),startChar:a,endChar:b,startLine,endLine});
+ const location={startChar:5,endChar:8,startLine:2,endLine:2,pageSource:'page-map',pdfPage:2,pdfPageEnd:2};
+ const hit=chars.slice(5,8).join('');
+ const item={excerpt:hit,sourceCard:{...card,excerpt:hit,location},contextWindow:{source:'parent-verified',
+   before:part(0,5,1,1),after:part(8,chars.length,2,3),stops:{before:'file-edge',after:'file-edge'},
+   location:{startChar:0,endChar:chars.length,startLine:1,endLine:3,pageSource:'map-gap',pdfPage:null}}};
+ const value={evidence:[item]};
+ const model=presenter.render({},value)[0].text;
+ for(const piece of [hit,'温度🌡','未测试更高值'])assert.equal(model.split(piece).length,2);
+ const view=JSON.parse(model).evidence[0];
+ assert.equal(view.contextBefore.text+view.excerpt+view.contextAfter.text,original);
+ const [persisted]=JSON.parse(JSON.stringify(presenter.presentationMeta({},value))).sources;
+ const harnessState=harness(),written=[];
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async s=>written.push(s)}}});
+ try{
+   const r=harnessState.render(harnessState.exports.Workbench,{...props,value:{kind:'source',card:persisted}});
+   assert.ok(r.nodes.some(n=>n.props['data-knowledge-hit']===''));
+   assert.equal(r.nodes.filter(n=>n.props.className==='kw-adjacent').length,2);
+   await button(r,'复制摘录').props.onClick();
+   await button(r,'复制含前后文的出处').props.onClick();
+   assert.deepEqual(written,[hit,original+'\n\n方法说明 · L1–3']);
+ }finally{if(previous)Object.defineProperty(globalThis,'navigator',previous);else delete globalThis.navigator;}
+});
 test('source filter and preview are literal local text, not generated conclusions',()=>{const h=harness();assert.equal(h.exports.filterSources(tree.groups,'四点法').length,1);assert.equal(h.exports.filterSources(tree.groups,'absent').length,0);assert.equal(h.exports.sourcePreview(card),'四点法的真实原文。 <script>do not execute</script>');});
 test('narrow reader restores list scroll and keyboard focus without a request',()=>{
  const h=harness();

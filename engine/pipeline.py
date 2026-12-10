@@ -18,9 +18,11 @@ import math
 import re
 import time
 
-from evidence import SnapshotCapacityError, snapshot, verify
+from evidence import SnapshotCapacityError, snapshot, verified_text, locate_excerpt
+from first_hit_context import propose, allocate
 from exact_lookup import find_windows
 from markdown_windows import quality_hints
+import reaction_passages
 import source_card
 
 EXCERPT_LINES = 12
@@ -443,8 +445,11 @@ def verbatim_fragment(snippet, text, query=None, min_chars=FRAGMENT_MIN_CHARS):
 
 
 def source_window(source, query, context_lines=EXCERPT_CONTEXT_LINES, limit=EXCERPT_LINES):
+    return _source_window_text(source_text(source), query, context_lines, limit)
+
+
+def _source_window_text(text, query, context_lines=EXCERPT_CONTEXT_LINES, limit=EXCERPT_LINES):
     from markdown_windows import choose
-    text = source_text(source)
     features = set(sorted(query_features(query))[:128])
     weights = _feature_weights(text, features)
     normalised = {f: _normalise_for_match(f) for f in features}
@@ -515,7 +520,8 @@ def _finish_excerpt(item, text, lines, entry, origin, handles):
     return item
 
 
-def verify_candidates(manifest, candidates, query, library_id, diag=None, engine_facts=None, handles=None):
+def verify_candidates(manifest, candidates, query, library_id, diag=None, engine_facts=None, handles=None,
+                      proposals=None, can_search=None):
     """Turn engine candidates into citations. Returns (evidence, windowQuotedCount).
 
     Preference order, tightest first: the engine's own snippet verbatim, the verbatim fragment(s) chosen
@@ -530,6 +536,7 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
     reading more than it says.
     """
     evidence, cited, quoted = [], {}, 0
+    intent = reaction_passages.focus(query)
     # Diagnostic metadata from the worker: untrusted like everything else it returns, and shaped
     # defensively because a malformed value must not be able to disturb citation building.
     engine_spans = engine_facts.get("sampledSpans") if isinstance(engine_facts, dict) else None
@@ -550,10 +557,9 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
         if len(seen) >= MAX_FRAGMENTS_PER_FILE:
             continue
         item, origin, text = None, None, None
-        try:
-            text = source_text(entry["source"])
-        except OSError:
-            text = ""
+        text = verified_text(entry)
+        if text is None:
+            continue
         # The card's coordinates are read from the same in-memory text the excerpt is verified
         # against, so the page marker and the line numbers can never disagree with the quotation.
         lines = source_card.split_lines(text)
@@ -565,21 +571,40 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
             span = _locate_span(text, candidate_text)
             worker_spans.append((span[0], span[1], len(candidate_text)) if span
                                 else (None, None, len(candidate_text)))
-            item = verify(manifest, path, candidate_text, library_id)
+            item = locate_excerpt(entry, text, candidate_text, library_id)
             if item:
                 selected, origin = [item], ENGINE_EXCERPT
                 break
             blocks, ranked = select_fragments(candidate_text, text, query)
             runs.extend(ranked)
             verified = [verified for verified in
-                        (verify(manifest, path, block, library_id) for block in blocks) if verified]
+                        (locate_excerpt(entry, text, block, library_id) for block in blocks) if verified]
             if verified:
                 selected, origin = verified, ENGINE_FRAGMENT
                 break
+        # The worker may have sampled a control in the correct paper and missed the measurement.
+        # Consider authenticated text from this file only. Keep provenance per returned span.
+        upstream_parts = len(selected)
+        measured = reaction_passages.windows(text, intent, MAX_FRAGMENTS_PER_FILE, can_search) if intent else []
+        if measured:
+            preferred = []
+            for offset, block in measured:
+                upper = offset + len(block)
+                existing = next((s for s in selected if s["startChar"] <= offset and upper <= s["endChar"]
+                                 and not reaction_passages.CONTROL.search(s["excerpt"])), None)
+                if existing is not None:
+                    preferred.append(existing)
+                    continue
+                located = locate_excerpt(entry, text, block, library_id, start_char=offset)
+                if located:
+                    located.update(structureType="body", fallbackReason="same-document-measurement")
+                    preferred.append(located)
+            if preferred:
+                selected = preferred
         if not selected:
             # No verbatim engine text: quote a window of the original and mark it as such.
-            block, facts = source_window(entry["source"], query)
-            item = verify(manifest, path, block, library_id)
+            block, facts = _source_window_text(text, query)
+            item = locate_excerpt(entry, text, block, library_id)
             if item:
                 item.update(facts)
                 if diag:
@@ -589,10 +614,17 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
         if selected:
             for item in selected:
                 key = (item.get("startLine"), item.get("endLine"))
-                if key in seen:
+                if key in seen or len(seen) >= MAX_FRAGMENTS_PER_FILE:
                     continue  # the same range again adds nothing; duplicate candidates stay one citation
+                if intent and reaction_passages.control_only(item["excerpt"], intent):
+                    continue
                 seen.add(key)
-                evidence.append(_finish_excerpt(item, text, lines, entry, origin, handles))
+                local = item.get("fallbackReason") == "same-document-measurement"
+                evidence.append(_finish_excerpt(item, text, lines, entry, SOURCE_WINDOW if local else origin, handles))
+                if local and diag:
+                    diag.record("fallback_window", structureType="body", fallbackReason=item["fallbackReason"])
+                if proposals is not None:
+                    proposals[item["id"]] = propose(text, item)
             cited[resolved] = seen
         if diag is not None and (runs or worker_spans):
             # Metadata only: ranges, sizes, scores, why each run lost - never any text. Candidates are
@@ -611,7 +643,7 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
             file_id = diag.file_id(str(path))
             logged = unique[:12]
             diag.record("fragment_choice", fragments={
-                "parts": len(selected), "budgetChars": None,
+                  "parts": upstream_parts, "budgetChars": None,
                 "totalCandidates": len(runs), "uniqueCandidates": len(unique),
                 "loggedCandidates": len(logged),
                 "truncatedCount": max(0, len(unique) - len(logged)),
@@ -624,27 +656,32 @@ def verify_candidates(manifest, candidates, query, library_id, diag=None, engine
     return evidence, quoted
 
 
-def _supplement_exact(manifest, request, citations, handles, can_search):
+def _supplement_exact(manifest, request, citations, handles, can_search, proposals=None):
     query = request.get("query")
     terms = sorted(query_features(query))[:32]
     matches, limited = find_windows(manifest, query, terms, citations,
                                     max_per_file=MAX_FRAGMENTS_PER_FILE, can_search=can_search)
+    intent = reaction_passages.focus(query) if matches else None
     results = []
     for match in matches:
         if can_search is not None and not can_search():
             return results, True
-        item = verify(manifest, match.file, match.excerpt, request["libraryId"], start_char=match.start)
-        if item is None:
+        if intent and reaction_passages.control_only(match.excerpt, intent):
             continue
-        try:
-            text = source_text(match.file)
-        except (OSError, UnicodeError):
+        entry = manifest[match.file]
+        text = verified_text(entry)
+        if text is None:
+            continue
+        item = locate_excerpt(entry, text, match.excerpt, request["libraryId"], start_char=match.start)
+        if item is None:
             continue
         if not source_card.reproduces(text, item["excerpt"], item["startChar"], item["endChar"]):
             continue
         item["fallbackReason"] = "exact-local-match"
         results.append(_finish_excerpt(item, text, source_card.split_lines(text),
                                        manifest[match.file], SOURCE_WINDOW, handles))
+        if proposals is not None:
+            proposals[item["id"]] = propose(text, item)
     return results, limited
 
 
@@ -673,13 +710,15 @@ def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=N
         return {"status": "partial", "answer": "", "evidence": [], "warnings": warnings + closing,
                 "matches": payload.get("matches") or [], "usage": usage}
     evidence = []
+    proposals = {}
     if not engine_failed:
         evidence, quoted = verify_candidates(manifest, payload.get("candidates"), request.get("query"),
-                                             request["libraryId"], diag, payload.get("engineFacts"), handles)
+                                             request["libraryId"], diag, payload.get("engineFacts"), handles, proposals,
+                                             can_search)
         if quoted:
             warnings.append("ENGINE_SNIPPET_UNVERIFIED: %d citation(s) quoted directly from the source file" % quoted)
     start = time.monotonic()
-    exact, limited = _supplement_exact(manifest, request, evidence, handles, can_search)
+    exact, limited = _supplement_exact(manifest, request, evidence, handles, can_search, proposals)
     if exact:
         evidence.extend(exact)
         warnings.append("EXACT_LOCAL_RECALL: %d additional excerpt(s) from exact local text matches" % len(exact))
@@ -692,6 +731,7 @@ def finalize(payload, manifest, request, snapshot_warnings, diag=None, handles=N
         if not exact:
             return {"status": "failed", "answer": "", "evidence": [], "warnings": warnings}
         warnings.append("ENGINE_FAILED_LOCAL_EVIDENCE_ONLY: returned excerpts are from local exact checking after engine failure")
+    allocate(evidence, proposals)
     incomplete = [item for item in evidence if item.get("excerptComplete") is False]
     if incomplete:
         # Say so instead of letting a quote that stops mid-sentence read as the whole statement.

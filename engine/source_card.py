@@ -203,8 +203,14 @@ def location(start_line, end_line, start_char=None, end_char=None, record=None, 
         else:
             resolved, source = page_for_line(start_line, page_map=page_map)
             hint = None
-            if resolved is not None and page_for_line(end_line, page_map=page_map)[0] is None:
-                resolved, source = None, MAP_GAP
+            if resolved is not None:
+                covered = start_line - 1
+                for part in sorted(page_map, key=lambda page: page["startLine"]):
+                    if part["startLine"] > covered + 1 or covered >= end_line:
+                        break
+                    covered = max(covered, part["endLine"])
+                if covered < end_line:
+                    resolved, source = None, MAP_GAP
     reported = {
         "coordinateSpace": COORDINATE_SPACE,
         "kind": "pdf-page" if resolved is not None else "text-line",

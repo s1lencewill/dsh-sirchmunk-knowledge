@@ -10,14 +10,14 @@ import { KnowledgeClient, withHttpDispatch } from './client.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { HarnessError, createUserMessage } from '@deepseek-ai/dsh-llm';
 import { payloadText, sourcesOf, type SourcePayload } from './cards.js';
-import type { CataloguePage, CatalogueQuery } from './contracts.js';
+import type { CataloguePage, CatalogueQuery, QueryResult } from './contracts.js';
 import {
   failureFrom, failureRecord, failureText, rangeMessage, readFailureRecord, refConflictMessage, stopMessage,
   KnowledgeFailure, type FailureCode, type FailureDetailInput, type FailureParameter, type ParameterRange,
 } from './failures.js';
 import { FailureGovernor } from './governor.js';
 import { PROTOCOL_ORDER, PROTOCOL_SECTION, protocolText } from './protocol.js';
-import { ReferenceStore } from './refs.js';
+import { ReferenceStore, isReferenceId as isShortRef } from './refs.js';
 import { LibrarySelection } from './selection.js';
 import { BUDGET_BASIS, MAX_TURN_KNOWLEDGE_CALLS, TurnLedger, remainingFrom, turnBudget, type TurnBudget, type TurnTally } from './turnlimit.js';
 import { ModelRequestBudget, AGENT_QUOTA_FILE_ENV, ARM_AGENT_QUOTA_ENV, MAX_AGENT_REQUESTS_ENV, type ModelBudgetReport } from './modellimit.js';
@@ -30,6 +30,7 @@ export const inject = ['tools'];
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'knowledge-closing': { kind: 'knowledge-closing' };
+    'knowledge-evidence-choice': { kind: 'knowledge-evidence-choice' };
   }
 }
 const CLOSING_SOURCE = { kind: 'knowledge-closing' as const };
@@ -245,11 +246,15 @@ export const REFERENCE_GUIDE = 'readRef = document reference: identifies one fil
  * - **a continuation reference keeps its document sibling.** A read window carries both; recording the pairing
  *   lets a later refusal offer the usable alternative instead of only saying no.
  */
-function withReferences(value: unknown, scope: RefScope, refs: ReferenceStore): unknown {
+function withReferences(value: unknown, scope: RefScope, refs: ReferenceStore, turnRemaining: number,
+  readChoices?: string[]): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
   const libraryId = typeof record.libraryId === 'string' && record.libraryId ? record.libraryId : scope.libraryId;
   const next: Record<string, unknown> = { ...record };
+  delete next.nextEvidenceAction;
+  const sessionReads = record.sessionReadsRemaining;
+  delete next.sessionReadsRemaining;
   let minted = false;
   /**
    * What a service-issued token looks like: `krh1.` or `krc1.`, then two base64url segments.
@@ -260,9 +265,10 @@ function withReferences(value: unknown, scope: RefScope, refs: ReferenceStore): 
    * avoid, only with the plugin as its author.
    */
   const TOKEN_SHAPE = /^kr[hc]1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}$/;
-  const swap = (item: unknown, kind: 'handle' | 'cursor'): unknown => {
+  const swap = (item: unknown, kind: 'handle' | 'cursor', titleLead = false): unknown => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
     const copy = { ...(item as Record<string, unknown>) };
+    if (titleLead) delete copy.readOpportunity;
     const candidate = kind === 'handle' ? copy.fileHandle : copy.nextCursor;
     const token = typeof candidate === 'string' && TOKEN_SHAPE.test(candidate) ? candidate : '';
     if (token) {
@@ -273,6 +279,11 @@ function withReferences(value: unknown, scope: RefScope, refs: ReferenceStore): 
       // The kind travels with the id, so "which ref is this" is a field the caller can read rather than a
       // property it has to remember from somewhere else in the transcript.
       copy.readRefKind = kind === 'handle' ? 'document' : 'continuation';
+      if (titleLead && typeof sessionReads === 'number' && Number.isSafeInteger(sessionReads) && sessionReads >= 0) {
+        const remaining = Math.min(turnRemaining, sessionReads);
+        copy.readOpportunity = `本轮最多可再调用 knowledge_read ${remaining} 次（所有题名线索共享）。`;
+        if (remaining > 0 && readChoices && readChoices.length < 3) readChoices.push(copy.readRef as string);
+      }
       minted = true;
       // The long spelling is removed **exactly when it has been replaced**: an item whose handle is absent or
       // malformed keeps what the service sent, rather than being silently emptied into an item that then looks
@@ -284,7 +295,7 @@ function withReferences(value: unknown, scope: RefScope, refs: ReferenceStore): 
   };
   // Every list that can carry a handle: search evidence, located documents, catalogue entries.
   if (Array.isArray(record.evidence)) next.evidence = record.evidence.map(item => swap(item, 'handle'));
-  if (Array.isArray(record.relatedDocuments)) next.relatedDocuments = record.relatedDocuments.map(item => swap(item, 'handle'));
+  if (Array.isArray(record.relatedDocuments)) next.relatedDocuments = record.relatedDocuments.map(item => swap(item, 'handle', true));
   if (Array.isArray(record.documents)) next.documents = record.documents.map(item => swap(item, 'handle'));
   if (Array.isArray(record.entries)) next.entries = record.entries.map(item => swap(item, 'handle'));
   // A read window names its own file and, when a window continues, its own continuation token.
@@ -383,10 +394,26 @@ export function definitions(client: KnowledgeClient | (() => KnowledgeClient),
   const output = {
     schema: { type: 'object', additionalProperties: true },
     render: (_args: unknown, value: unknown) => [{ type: 'text', text: JSON.stringify(value,
-      (key, field) => key === 'originalPageRef' ? undefined : field) }],
+      (key, field) => {
+        if (key === 'originalPageRef') return undefined;
+        if (key !== 'evidence' || !Array.isArray(field)) return field;
+        return field.map(item => {
+          if (!item?.contextWindow) return item;
+          const { contextWindow, excerpt, sourceCard, ...facts } = item;
+          const { before, after, ...range } = contextWindow;
+          return { ...facts, contextBefore: before, excerpt, contextAfter: after,
+            contextWindow: range, sourceCard: sourceCard && { ...sourceCard, excerpt: undefined } };
+        });
+      }) }],
     presentationMeta: (_args: unknown, value: unknown): SourcePayload => {
       const failure = readFailureRecord((value as { failure?: unknown } | null)?.failure);
       const payload: SourcePayload = { sources: sourcesOf(value) };
+      const leads = (value as {relatedDocuments?: QueryResult['relatedDocuments']} | null)?.relatedDocuments;
+      if (Array.isArray(leads)) {
+        const readable = leads.slice(0, 3).flatMap(lead => lead && typeof lead.title === 'string'
+          && lead.title.trim() && isShortRef(lead.readRef) ? [{title: lead.title, readRef: lead.readRef}] : []);
+        if (readable.length) payload.titleLeads = readable;
+      }
       if (failure) payload.failure = failure;
       const mapping=(value as {answerCitations?: AnswerCitationMap}|null)?.answerCitations;
       if(mapping)payload.answerCitations=mapping;
@@ -532,9 +559,30 @@ export function definitions(client: KnowledgeClient | (() => KnowledgeClient),
         const libraryId = typeof named === 'string' && named
           ? named : (typeof (args as { libraryId?: unknown } | null)?.libraryId === 'string'
             ? (args as { libraryId: string }).libraryId : '');
-        const referenced=libraryId ? withReferences(withBudget, scope(libraryId), refs) : withBudget;
+        // Parallel admissions can spend more slots while the search is in flight.
+        const turnRemaining = ledger.closingClaimed(turnKey) ? 0
+          : remainingFrom(Math.max(reservation.used, ledger.usedFor(turnKey)), reservation.max);
+        const readChoices: string[] = [];
+        const firstSearch = name === 'knowledge_search' && ledger.tallyFor(turnKey).calls.knowledge_search === 1;
+        const referenced=libraryId ? withReferences(withBudget, scope(libraryId), refs, turnRemaining,
+          firstSearch ? readChoices : undefined) : withBudget;
         if(referenced && typeof referenced==='object' && !Array.isArray(referenced)){
           const mapping=answerCitations.register(key,turnKey,sourcesOf(referenced));
+          if (readChoices.length) {
+            const nextEvidenceAction = {
+              answer: {
+                when: '问题只问某个过程是否受一个因素影响，摘录已明确测得该过程的速率或其他响应随这个因素变化：直接作答。沿用实测量的名称，即使论文随后列出其他参与者，这项直接测量仍然成立。',
+                opening: '首句沿用原文的测量量，写出实验条件和观察结果，句内引用对应的 [编号]。原文只报告变化时，同句说明方向未知。保留反应速率与产物生成速率、累计产量的区别。',
+                citationNumbers: mapping.entries.map(entry => entry.number),
+              },
+              read: {when: '现有测量只覆盖总体或其他过程，无法回答所问过程；或用户明确要求的测量量仍缺失。题名线索与缺口相关时，现在调用一次，按读回的原文和编号回答。',
+                tool: 'knowledge_read', arguments: readChoices.map(ref => ({ref}))},
+            };
+            exec?.deferContext?.(createUserMessage({source: {kind: 'knowledge-evidence-choice'}, content: [{
+              type: 'text', text: '先看已编号摘录中实验实际测量的对象。用户用产物名称描述过程且只问“是否依赖”时，目标过程本身的速率变化已经回答了这个问题，无须再查产物的独立测量或累计产率。此时执行 answer，首句紧贴测量原句并带上它的编号，交代变化方向是否给出。若实验只测了多个过程的总体响应，列举参与者不足以归因；此时执行 read，直接调用对应文档引用。遵守用户指定的测量量及读取限制。',
+            }]}));
+            return {...referenced, answerCitations: mapping, nextEvidenceAction};
+          }
           return {...referenced,answerCitations:mapping};
         }
         return referenced;
@@ -887,7 +935,8 @@ export function apply(ctx: any, config?: KnowledgeConfigLike): void {
   // One registry per plugin life, shared by the tools and the panel bridge: the tools are what put a query
   // in it and move it along, and the panel is what shows it and can ask it to stop.
   const active = new ActiveQueries();
-  const libraryPanel=new LibraryPanel(selection,()=>resolveEndpoint(config));
+  const refs = new ReferenceStore();
+  const libraryPanel=new LibraryPanel(selection,()=>resolveEndpoint(config),refs);
   ctx.inject?.(['sessions'], (scoped: any)=>{libraryPanel.sessions=scoped.sessions;});
   ctx.inject?.(['credentials'], (scoped: any)=>{
     const credentials=scoped.credentials;
@@ -895,7 +944,6 @@ export function apply(ctx: any, config?: KnowledgeConfigLike): void {
     return ()=>{if(libraryPanel.credentials===credentials)libraryPanel.credentials=undefined;};
   });
   registerPanelBridge(ctx, panelSettings, () => resolveEndpoint(config), undefined, active, id => selection.get(id) ?? null,libraryPanel);
-  const refs = new ReferenceStore();
   // The window's main-Agent model-request ceiling, from the **process environment only**.
   //
   // Not from plugin config, and that restriction is the fix for a real outage: this hook is process-wide, so

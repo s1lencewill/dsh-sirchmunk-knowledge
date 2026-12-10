@@ -180,6 +180,14 @@ def verify(manifest, file_path, excerpt, library_id, *, start_char=None):
     entry = manifest.get(str(Path(file_path).resolve()))
     if not entry or not isinstance(excerpt, str) or not excerpt.strip():
         return None
+    text = verified_text(entry)
+    if text is None:
+        return None
+    return locate_excerpt(entry, text, excerpt, library_id, start_char=start_char)
+
+
+def verified_text(entry):
+    """Read and authenticate once, before locating the hit and either neighbour."""
     expected = entry.get("bytes")
     try:
         with Path(entry["source"]).open("rb") as stream:
@@ -188,7 +196,13 @@ def verify(manifest, file_path, excerpt, library_id, *, start_char=None):
         return None
     if (expected is not None and len(data) != expected) or digest(data) != entry["version"]:
         return None
-    text = normalised_text(data)
+    return normalised_text(data)
+
+
+def locate_excerpt(entry, text, excerpt, library_id, *, start_char=None):
+    """Locate in the already authenticated text supplied by verified_text."""
+    if not isinstance(excerpt, str) or not excerpt.strip():
+        return None
     excerpt = excerpt.replace("\r\n", "\n").strip()
     offset = text.find(excerpt) if start_char is None else start_char
     if start_char is not None and (offset < 0 or not text.startswith(excerpt, offset)):

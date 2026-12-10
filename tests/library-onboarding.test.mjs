@@ -5,7 +5,39 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {LibrarySelection} from '../lib/selection.js';
 import {LibraryPanel} from '../lib/library-panel.js';
+import {ReferenceStore} from '../lib/refs.js';
 import {protocolText} from '../lib/protocol.js';
+
+test('manual reading coalesces concurrent clicks, binds source and session, and retains signed tokens on the host', async()=>{
+  const selection=new LibrarySelection(), refs=new ReferenceStore(), token='synthetic-token-abcdefghijklmnopqrstuvwxyz';
+  const panel=new LibraryPanel(selection,()=>({url:'http://127.0.0.1:19999',token}),refs);
+  panel.sessions={get:()=>({header:{cwd:process.cwd()}})};
+  const target={workspace:process.cwd(),session:'session-a',libraryId:'samples',kind:'handle',token:'synthetic-handle',sourceVersion:'v1'};
+  const ref=refs.issue(target), action={libraryAction:'readTitleLead',reference:ref};
+  const old=globalThis.fetch,pending=Promise.withResolvers(),seen=[];
+  try{
+    globalThis.fetch=async(url,options)=>{
+      assert.ok(url.endsWith('/reads'));seen.push(JSON.parse(options.body));await pending.promise;
+      return {ok:true,json:async()=>({excerpt:'合成原文',locationVerified:true,sourceVersion:'v1',hasMore:true,nextCursor:'synthetic-cursor',
+        sourceCard:{libraryId:'samples',citationOrigin:'read',excerpt:'合成原文',location:{startLine:1,endLine:1},status:{locationVerified:true},sourceVersion:'v1'}})};
+    };
+    await assert.rejects(panel.act('session-b',action),/REF_FOREIGN/);
+    await assert.rejects(panel.act('session-a',{...action,root:'unexpected'}),/INVALID_LIBRARY_ACTION/);
+    await assert.rejects(panel.act('session-a',{...action,reference:'kref-old00000'}),/REF_UNKNOWN/);
+    selection.use('session-a','other');
+    await assert.rejects(panel.act('session-a',action),/LIBRARY_NOT_SELECTED/);
+    selection.use('session-a','samples');assert.deepEqual(seen,[]);
+    const a=panel.act('session-a',action),b=panel.act('session-a',action);
+    pending.resolve();const [first,duplicate]=await Promise.all([a,b]);
+    assert.deepEqual(duplicate,first);
+    assert.deepEqual(seen,[{workspace:process.cwd(),session:'session-a',libraryId:'samples',sourceVersion:'v1',fileHandle:target.token}]);
+    assert.doesNotMatch(JSON.stringify(first),/synthetic-(?:cursor|handle|token)|answerCitations/);
+    await panel.act('session-a',{...action,reference:first.nextRef});
+    assert.equal(seen[1].cursor,'synthetic-cursor');
+    globalThis.fetch=async()=>({ok:false,status:409,json:async()=>({detail:'SOURCE_VERSION_CHANGED: changed'})});
+    await assert.rejects(panel.act('session-a',action),/SOURCE_CHANGED/);
+  }finally{globalThis.fetch=old;}
+});
 
 test('workspace defaults apply to new sessions only; explicit choices and none survive reload',()=>{
  const dir=mkdtempSync(join(tmpdir(),'onboarding-'));

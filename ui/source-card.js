@@ -66,6 +66,27 @@ window.__ModuleLoader__.load({
       return {value:clean,degraded:false};
     }
     function formatParseQuality(value){const q=normalizeParseQuality(value).value;if(q===null)return '未记录';if(typeof q==='string')return q;const count=(key)=>q[key]==null?'未记录':String(q[key]);return '替换字符 '+count('replacementChars')+'；私用区字符 '+count('privateUseChars')+'；'+(q.reviewPages==null?'待复核页未记录':q.reviewPages.length?'待复核页 '+q.reviewPages.join('、'):'未标注待复核页')+'；连续中文串 '+count('searchableCjkRuns');}
+    function readContext(window, hit){
+      if(window?.source!=='parent-verified'||!hit||!Number.isSafeInteger(hit.startChar)||!Number.isSafeInteger(hit.endChar))return null;
+      const result={source:'parent-verified',stops:{}};
+      for(const side of ['before','after']){
+        const part=window[side];
+        if(part==null)continue;
+        if(typeof part.text!=='string'||!part.text.trim()||part.text.length>480)return null;
+        if(!['startChar','endChar','startLine','endLine'].every(name=>Number.isSafeInteger(part[name])))return null;
+        if(part.startLine<1||part.endLine<part.startLine||part.startChar<0||
+          part.endChar-part.startChar!==Array.from(part.text).length)return null;
+        if(side==='before'?part.endChar!==hit.startChar:part.startChar!==hit.endChar)return null;
+        result[side]=part;
+      }
+      if(!result.before&&!result.after)return null;
+      const loc=window.location;
+      if(!loc||loc.startLine!==(result.before||hit).startLine||loc.endLine!==(result.after||hit).endLine||
+        loc.startChar!==(result.before||hit).startChar||loc.endChar!==(result.after||hit).endChar)return null;
+      result.location={...loc,pageSource:loc.pageSource==='page-map'&&Number.isSafeInteger(loc.pdfPage)&&loc.pdfPage>0&&
+        Number.isSafeInteger(loc.pdfPageEnd)&&loc.pdfPageEnd>=loc.pdfPage?'page-map':'unmapped'};
+      return result;
+    }
     function sourceCard(value){
       if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.libraryId!=='string')return null;
       for(const key of ['title','fileName','excerpt','sourceVersion','relativePath'])if(value[key]!=null&&typeof value[key]!=='string')return null;
@@ -79,12 +100,13 @@ window.__ModuleLoader__.load({
       }
       const quality=normalizeParseQuality(value.parseQuality);
       const status=value.status&&typeof value.status==='object'?value.status:{};
-      return {libraryId:value.libraryId,title:value.title??null,fileName:value.fileName??null,relativePath:value.relativePath,
+      const context=value.status?.locationVerified===true&&readContext(value.contextWindow,location);
+      return {...(context?{contextWindow:context}:{}),libraryId:value.libraryId,title:value.title??null,fileName:value.fileName??null,relativePath:value.relativePath,
         excerpt:value.excerpt??null,sourceVersion:value.sourceVersion??null,citationId:/^ksrc-[a-f0-9]{16}$/.test(value.citationId||'')?value.citationId:null,
         originalPageRef:typeof value.originalPageRef==='string'&&value.originalPageRef.length<=4096&&/^kpg1\.[\w-]+\.[\w-]+$/.test(value.originalPageRef)?value.originalPageRef:null,
         contentSources:safeStrings(value.contentSources).filter(kind=>['native-text','caption','ocr','mineru-text'].includes(kind)),
         citationOrigin:['engine','engine-fragment','source-window','read','catalogue'].includes(value.citationOrigin)?value.citationOrigin:null,
-        ...(value.citationOrigin==='source-window'&&value.fallbackReason==='exact-local-match'?{fallbackReason:'exact-local-match'}:{}),
+        ...(value.citationOrigin==='source-window'&&['exact-local-match','same-document-measurement'].includes(value.fallbackReason)?{fallbackReason:value.fallbackReason}:{}),
         location,status:{identity:['verified','partial','conflict','undetermined','not-assessed'].includes(status.identity)?status.identity:'not-assessed',identityDetail:typeof status.identityDetail==='string'?status.identityDetail:null,locationVerified:!!location&&status.locationVerified===true,support:'not-assessed'},
         truncated:value.truncated===true,truncationNotices:safeStrings(value.truncationNotices),parseQuality:quality.value,parseQualityDegraded:quality.degraded||value.parseQualityDegraded===true,
         structureType:typeof value.structureType==='string'?value.structureType:'unknown',contentWarnings:safeStrings(value.contentWarnings),matched:safeStrings(value.matched),mismatched:safeStrings(value.mismatched),documentId:typeof value.documentId==='string'?value.documentId:undefined,conflicts:Array.isArray(value.conflicts)?value.conflicts.filter(v=>v&&typeof v==='object').slice(0,20).map(v=>({kind:typeof v.kind==='string'?v.kind:'unknown',detail:typeof v.detail==='string'?v.detail:null})):[]};
@@ -111,7 +133,8 @@ window.__ModuleLoader__.load({
       if (!runtime || typeof props.sessionId !== 'string') return null;
       // A callback from a hidden/old conversation cannot navigate the newly selected conversation.
       return () => {
-        if (panelRuntime !== runtime || runtime.sidebar.mounted.getSnapshot() !== props.sessionId) return;
+        const session=value?.kind==='manualLead' ? managementRuntime?.current.getSnapshot()?.key ?? runtime.sidebar.mounted.getSnapshot() : runtime.sidebar.mounted.getSnapshot();
+        if (panelRuntime !== runtime || session !== props.sessionId) return;
         runtime.store.select(props.sessionId, value);
         runtime.sidebar.openTab(PANEL_KIND);
       };
@@ -121,6 +144,7 @@ window.__ModuleLoader__.load({
       if(!window||typeof window!=='object'||!Array.isArray(window.entries))throw Error('PANEL_SNAPSHOT_INVALID');
       const calls=new Map(),groups=new Map(),failures=[],answers=new Map(),libraryNames=new Map();let budget=null,jobUsage=null,invalidRecords=0,qualityDegraded=0,sourceRejected=0,recordFailures=0,issued=new Map(),turn='unobserved',questionTitle='';
       const scopeCommands=new Set();let scopeReceipt=null;
+      let titleLeads=[];
       for(const row of window.entries){
         try{
           const e=row?.event||row;if(!e||typeof e!=='object'){invalidRecords++;recordFailures++;continue;}const d=e.data&&typeof e.data==='object'?e.data:{};
@@ -146,6 +170,7 @@ window.__ModuleLoader__.load({
             if(typeof library?.id==='string'&&typeof library.name==='string'&&library.name.trim())libraryNames.set(library.id,library.name.slice(0,120));
           }
           const payload=readPayload(block),cards=[];sourceRejected+=payload?.invalidSources||0;invalidRecords+=payload?.invalidSources||0;
+          if(name==='knowledge_search')titleLeads=readableLeads(payload?.titleLeads ?? result?.relatedDocuments);
           for(const raw of payload?.sources||[]){const card=sourceCard(raw);if(!card){invalidRecords++;sourceRejected++;continue;}if(card.parseQualityDegraded)qualityDegraded++;cards.push(card);
             const lib=card.libraryId||'未标注知识库';if(!groups.has(lib))groups.set(lib,new Map());const docs=groups.get(lib);
             const key=JSON.stringify([card.relativePath||card.fileName||card.title,card.sourceVersion]);if(!docs.has(key))docs.set(key,{key,title:card.title||card.fileName||'未命名来源',cards:[],seen:new Set()});
@@ -164,7 +189,7 @@ window.__ModuleLoader__.load({
         }catch{invalidRecords++;recordFailures++;}
       }
       if(qualityDegraded)panelDiagnostic('PARSE_QUALITY_INVALID','quality');
-      return {kind:'tree',groups:[...groups].map(([library,docs])=>({library,name:libraryNames.get(library),documents:[...docs.values()]})),failures:failures.slice(-20),pending:calls.size,budget,jobUsage,hasMore:window.hasMore===true,invalidRecords,qualityDegraded,sourceRejected,recordFailures,answers:[...answers.values()],scopeReceipt};
+      return {kind:'tree',titleLeads,groups:[...groups].map(([library,docs])=>({library,name:libraryNames.get(library),documents:[...docs.values()]})),failures:failures.slice(-20),pending:calls.size,budget,jobUsage,hasMore:window.hasMore===true,invalidRecords,qualityDegraded,sourceRejected,recordFailures,answers:[...answers.values()],scopeReceipt};
     }
     function followSession(runtime,sessions){
       let release=()=>{},disposed=false,generation=0;const retries=new Map();
@@ -195,6 +220,59 @@ window.__ModuleLoader__.load({
       BUILD_MISMATCH:'组件版本不一致，请完成更新并刷新页面。',SERVICE_UNAVAILABLE:'知识库服务不可用，请检查服务状态。',SESSION_UNAVAILABLE:'会话尚未就绪，请稍后重试。',SELECTION_BUSY:'本会话正在确认另一项选库。可稍后重试。',
       PANEL_ORIGIN_REFUSED:'宿主未能验证面板请求的来源。请退出并重新打开 DSH 后重试。'};
     const libraryProjections=createPanelStore();
+    const manualReads=createPanelStore();
+    function readableLeads(rows) {
+      if(!Array.isArray(rows))return [];
+      return rows.slice(0,3).filter(row=>typeof row?.title==='string' && row.title.trim()
+        && typeof row.readRef==='string' && /^kref-[A-Za-z0-9_-]{8,32}$/.test(row.readRef))
+        .map(({title,readRef})=>({title,readRef}));
+    }
+    function TitleLeadRow({lead,sessionId,active,openPanel,initiallyOpen=false}) {
+      const key=JSON.stringify([sessionId,lead.readRef]);
+      const snapshot=()=>manualReads.snapshot(key);
+      const state=React.useSyncExternalStore(manualReads.subscribe,snapshot,snapshot);
+      const [open,setOpen]=React.useState(initiallyOpen),[index,setIndex]=React.useState(0);
+      const pages=state.pages||[],page=pages[index],card=page?.card;
+      const read=async()=>{
+        const before=snapshot(), previous=before.pages||[];
+        const reference=previous.length?previous.at(-1).nextRef:lead.readRef;
+        const currentSession=managementRuntime?.current.getSnapshot()?.key ?? panelRuntime?.sidebar.mounted.getSnapshot();
+        if(!active||!reference||before.loading||(currentSession&&currentSession!==sessionId))return;
+        manualReads.select(key,{pages:previous,loading:true});
+        const pending=snapshot();
+        openPanel?.(lead);
+        try{
+          const value=await libraryRequest(sessionId,{libraryAction:'readTitleLead',reference});
+          const result=sourceCard(value.card);
+          if(!result?.status.locationVerified||result.citationOrigin!=='read'||typeof result.excerpt!=='string')throw Error('INVALID_READ_WINDOW');
+          if(snapshot()!==pending)return;
+          manualReads.select(key,{pages:[...previous,{card:result,nextRef:value.nextRef}]});
+          setIndex(previous.length);setOpen(true);
+        }catch(error){
+          if(snapshot()===pending)manualReads.select(key,{pages:previous,error:error.message});
+        }
+      };
+      const error=state.error==='KNOWLEDGE_READ_REF_UNKNOWN'?'这条题名的读取入口已过期，请重新定位文献。'
+        :state.error==='KNOWLEDGE_QUOTA_EXHAUSTED'?'本会话的正文读取额度已用完。'
+        :FAILURE_ADVICE[state.error]?.category||LIBRARY_ERRORS[state.error]||'正文读取失败，请检查知识库服务。';
+      return h('div',{className:'kw-title-lead',style:{marginBlock:'8px'}},
+        h('div',{className:'kw-doc-title'},lead.title),
+        h('div',{className:'kw-actions'},h('small',null,pages.length?'已手动读取正文':'仅题名线索'),
+          pages.length?h('button',{type:'button','aria-expanded':open,onClick:()=>{if(!open)openPanel?.(lead);setOpen(v=>!v);}},open?'收起正文':'查看已读正文')
+            :h('button',{type:'button',disabled:!active||state.loading,onClick:read},state.loading?'正在读取…':'读取此文')),
+        state.error?h('p',{role:'alert'},error):null,
+        open&&card?h('section',{'aria-label':'手动读取的正文'},h('small',null,readableLocation(card)),
+          h('blockquote',{className:'kw-quote',style:S.quote},card.excerpt||'该窗口没有可显示的文字。'),
+          h('div',{className:'kw-actions'},
+            index>0?h('button',{type:'button',onClick:()=>setIndex(index-1)},'上一段'):null,
+            index+1<pages.length?h('button',{type:'button',onClick:()=>setIndex(index+1)},'下一段')
+              :page.nextRef?h('button',{type:'button',disabled:!active||state.loading,onClick:read},state.loading?'正在读取…':'读取下一段'):null)):null);
+    }
+    function TitleLeads({leads,sessionId,active=true,openPanel,initiallyOpen=false}) {
+      if(!leads?.length||!sessionId)return null;
+      return h('section',{'aria-label':'检索后的题名线索'},h('strong',null,'相关文献'),
+        ...leads.map(lead=>h(TitleLeadRow,{key:sessionId+':'+lead.readRef,lead,sessionId,active,openPanel,initiallyOpen})));
+    }
     async function libraryRequest(sessionId, value, signal) {
       const previous=libraryProjections.snapshot(sessionId);
       const response = await fetch('/knowledge-panel?sessionId='+encodeURIComponent(sessionId), {
@@ -1135,6 +1213,15 @@ window.__ModuleLoader__.load({
       [data-ds-dark-theme] .kw{--kw-reader-bg:#202923;--kw-accent:#71B8A1}
       [data-ds-dark-theme] .kw .kw-attention{color:#F2D48A}
     `;
+    function passageText(content){
+      return readerSegments(content).map((part,index)=>h(part.block?'pre':'div',
+        {key:index,className:part.block?'kw-code':'kw-text'},part.text));
+    }
+    function adjacentPassage(label,part,wide){
+      if(!part)return null;
+      return h('details',{className:'kw-adjacent',open:wide||part.text.length<=96},
+        h('summary',null,label+' · L'+part.startLine+'–'+part.endLine),passageText(part.text));
+    }
     function Workbench(props) {
       const {runtime,tree,value}=props;
       const [filter,setFilter]=React.useState(''),[height,setHeight]=React.useState(35),[expanded,setExpanded]=React.useState(false),[notice,setNotice]=React.useState('');
@@ -1161,6 +1248,10 @@ window.__ModuleLoader__.load({
       React.useEffect(()=>{
         if(reader.current){
           reader.current.scrollTop=0;
+          const hit=reader.current.querySelector?.('[data-knowledge-hit]');
+          if(hit && hit.getBoundingClientRect().top>=reader.current.getBoundingClientRect().bottom){
+            reader.current.scrollTop+=hit.getBoundingClientRect().top-reader.current.getBoundingClientRect().top;
+          }
           if(listPosition.current?.focusReader){listPosition.current.focusReader=false;reader.current.focus({preventScroll:true});}
         }
         setNotice('');
@@ -1179,6 +1270,7 @@ window.__ModuleLoader__.load({
       const names=new Map((projection?.libraries||[]).map(lib=>[lib.id,lib.name]));
       const libraryName=group=>names.get(group.library)||group.name||'历史知识库';
       const groups=filterSources((tree.groups||[]).map(group=>({...group,name:libraryName(group)})),filter), count=(tree.groups || []).reduce((n,g)=>n+g.documents.length,0);
+      const matchingLeads=(tree.titleLeads||[]).filter(lead=>lead.title.toLowerCase().includes(filter.trim().toLowerCase()));
       const openSource=(event,card,answerCitation)=>{
         if(!props.active)return;
         listPosition.current={trigger:event?.currentTarget,top:list.current?.scrollTop||0,restore:false,focusReader:!wide};
@@ -1207,6 +1299,9 @@ window.__ModuleLoader__.load({
         }catch(error){if(!controller.signal.aborted)setNotice(error.message==='PDF_ORIGINAL_CHANGED'?'原件版本已变化，请在知识库管理页核对更新。':'暂时无法核对原件，请在知识库管理页检查服务与库授权。');}
         finally{if(pdfRequest.current===controller){pdfRequest.current=null;if(!controller.signal.aborted)setOpeningPdf(false);}}
       };
+      if(value?.kind==='manualLead')return h('section',{className:'kw','aria-label':'手动阅读文献'},h('style',null,WORKBENCH_CSS),
+        h('button',{type:'button',className:'kw-reader-back',onClick:()=>runtime.store.select(props.sessionId,{kind:'materials'})},'‹ 返回会话资料'),
+        h('div',{className:'kw-reader'},h(TitleLeads,{leads:[value.lead],sessionId:props.sessionId,active:props.active,initiallyOpen:true})));
       if(manageHere)return h('section',{className:'kw kw-management','aria-label':'知识库管理'},h('style',null,WORKBENCH_CSS),
         h('div',{className:'kw-management-top'},h('button',{type:'button',onClick:()=>setManageHere(false)},'返回来源')),
         h(PanelControls,{key:props.sessionId,sessionId:props.sessionId,active:props.active,management:true}));
@@ -1237,6 +1332,8 @@ window.__ModuleLoader__.load({
                 }))),
               !citationCount?h('p',{className:'kw-empty'},'此回答暂无可匹配的引用编号。'):null):null,
 
+            view==='materials'?h(TitleLeads,{leads:matchingLeads,sessionId:props.sessionId,active:props.active,
+              openPanel:lead=>{if(props.active)runtime.store.select(props.sessionId,{kind:'manualLead',lead});}}):null,
             ...(view==='materials'?groups:[]).map(group=>h('details',{key:group.library,open:true},h('summary',null,libraryName(group)),
               h('details',{className:'kw-history-id'},h('summary',null,'知识库详情'),h('small',null,'库 ID '+group.library)),
               ...group.documents.map(doc=>{
@@ -1247,7 +1344,7 @@ window.__ModuleLoader__.load({
                   h('summary',null,h('span',{className:'kw-doc-title'},doc.title),h('small',null,(/\.md$/i.test(name)?'Markdown':/\.pdf$/i.test(name)?'PDF':'文档')+' · '+excerpts.length+' 条摘录')),
                   ...excerpts.map(card=>h('button',{key:excerptKey(card),type:'button',className:'kw-excerpt','aria-pressed':key===excerptKey(card),onClick:e=>openSource(e,card)},readableLocation(card),h('span',{className:'kw-preview'},sourcePreview(card)))));
               }))),
-            view==='materials'&&!groups.length ? h('p',{className:'kw-empty'},filter?'没有匹配的已返回来源。':'尚无返回来源。工具返回后自动显示在这里。') : null,
+            view==='materials'&&!groups.length&&!matchingLeads.length ? h('p',{className:'kw-empty'},filter?'没有匹配的已返回来源。':'尚无返回来源。工具返回后自动显示在这里。') : null,
             tree.hasMore ? h('small',null,'仅显示已加载的会话历史。') : null,
             ...(tree.failures || []).map((failure,index)=>h('details',{key:index},h('summary',null,'查询未完成 · '+failure.advice.category),h(FailureCard,{failure}))),
             h('details',{className:'kw-list-details'},h('summary',null,'资料操作'),
@@ -1260,12 +1357,18 @@ window.__ModuleLoader__.load({
             !showList?h('button',{className:'kw-reader-back',type:'button',onClick:back},value.answerCitation&&citationCount?'‹ '+answerHeading:'返回列表'):null,
             h('div',{className:'kw-paper-meta'},value.answerCitation?h('span',{className:'kw-number','aria-label':'引用 ['+value.answerCitation.number+']'},'['+value.answerCitation.number+']'):null,h('small',null,shortLocation(selected))),
             h('h3',{key:'title',className:'kw-reader-title'},selected.title || selected.fileName || '原文摘录'),
-            h('blockquote',{key:'text',className:'kw-quote'},readerSegments(text(selected.excerpt) || '本次调用没有返回摘录。').map((part,index)=>h(part.block?'pre':'div',{key:index,className:part.block?'kw-code':'kw-text'},part.text))),
+            h('div',{key:'passage:'+key},adjacentPassage('前文',selected.contextWindow?.before,wide),
+              h('blockquote',{className:'kw-quote','data-knowledge-hit':selected.contextWindow?'':undefined},
+                ...(selected.contextWindow?[h('small',{key:'label'},'命中段')]:[]),...passageText(selected.excerpt)),
+              adjacentPassage('后文',selected.contextWindow?.after,wide)),
             h('div',{className:'kw-actions'},selected.originalPageRef&&selected.location.pdfPage?h('button',{type:'button',disabled:!props.active,onClick:()=>setOriginalKey(v=>v===key?null:key)},originalKey===key?'收起原页':'查看原页'):null,
               h('button',{type:'button',onClick:()=>copy(text(selected.excerpt))},'复制摘录'),showList?h('button',{type:'button',onClick:()=>setExpanded(true)},'展开阅读'):null),
             originalKey===key?h(OriginalPage,{key:'pdf:'+key+':'+(selected.originalPageRef||''),card:selected,sessionId:props.sessionId,active:props.active}):null,
             h('details',{className:'kw-source-details'},h('summary',null,'来源详情'),h('small',null,readableLocation(selected)),statusRow({...selected,citationId:null,status:{...selected.status,identityDetail:null}}),
               h('button',{type:'button',onClick:()=>copy((selected.title||selected.fileName||'未命名来源')+' · '+readableLocation(selected))},'复制出处'),
+              selected.contextWindow?h('button',{type:'button',onClick:()=>copy(
+                (selected.contextWindow.before?.text||'')+selected.excerpt+(selected.contextWindow.after?.text||'')+
+                '\n\n'+(selected.title||selected.fileName||'未命名来源')+' · '+readableLocation({location:selected.contextWindow.location}))},'复制含前后文的出处'):null,
               selected.contentSources.length?h('p',null,'摘录内容：'+selected.contentSources.map(kind=>({'native-text':'原生文字',caption:'图表题注',ocr:'OCR', 'mineru-text':'MinerU 抽取文字'})[kind]).join('、')):null,
               (selected.truncationNotices || []).includes('EXCERPT_INCOMPLETE_AT_EOF') ? h('p',{className:'kw-notice'},'已到文件末尾；文本末句可能不完整。') : (selected.truncationNotices || []).some(n=>n.startsWith('EXCERPT_TRUNCATED')) ? h('p',{className:'kw-notice'},'摘录尚未到句末，可能缺少条件或单位。') : null,
               selected.status.identityDetail?h('p',null,'身份详情：'+selected.status.identityDetail):null,h('p',null,'文件：'+(selected.relativePath || selected.fileName || '未知')),h('p',null,'版本：'+(selected.sourceVersion || '未知')),h('p',null,'引用标识：'+(selected.citationId||'未签发')),notices(selected),
@@ -1808,7 +1911,8 @@ window.__ModuleLoader__.load({
       const [openCandidates, setOpenCandidates] = React.useState(false);
       const all = props.all;
       const origin = card.fallbackReason === 'exact-local-match'
-        ? '本地精确补查' : (ORIGIN_LABEL[card.citationOrigin] || (card.citationOrigin ? String(card.citationOrigin) : '未标注'));
+        ? '本地精确补查' : card.fallbackReason === 'same-document-measurement'
+        ? '同篇实验段落（本地原文）' : (ORIGIN_LABEL[card.citationOrigin] || (card.citationOrigin ? String(card.citationOrigin) : '未标注'));
 
       const children = [
         h('div', { key: 'head', style: S.head },
@@ -1945,12 +2049,21 @@ window.__ModuleLoader__.load({
       const toolName = props.block && props.block.call && typeof props.block.call.name === 'string'
         ? props.block.call.name : null;
       const all = payload.sources;
+      let leads=[];
+      if(toolName==='knowledge_search'){
+        let rows=payload.titleLeads;
+        if(!rows)try{rows=JSON.parse(toolText(props.block)).relatedDocuments;}catch{}
+        leads=readableLeads(rows);
+      }
+      const leadList=leads.length?h(TitleLeads,{leads,sessionId:props.sessionId,
+        openPanel:lead=>panelOpener(props,{kind:'manualLead',lead})?.()}):null;
       if (all.length === 0) {
         // An empty source list means "no sources" for a call that looks for them. A call that lists libraries
         // never has sources, so it gets its own card instead of the zero-result sentence.
         if (toolName === 'knowledge_list_libraries') {
           return h(LibraryListCard, { block: props.block, sessionId: props.sessionId });
         }
+        if(leadList)return leadList;
         return h('div', { style: S.card },
           h('div', { style: S.head }, h('strong', { style: S.title }, '知识库：本次没有来源')),
           h('div', { style: S.sub }, '零结果 / 定位未命中。这不代表库中没有该资料，只是本次没有定位到。'));
@@ -1964,7 +2077,7 @@ window.__ModuleLoader__.load({
             citationOrigin: card.citationOrigin, parseQuality: card.parseQuality,
             truncated: card.truncated, truncationNotices: card.truncationNotices,
           } }),
-        })));
+        })),leadList);
     }
 
     const S = {
@@ -2034,7 +2147,7 @@ window.__ModuleLoader__.load({
               description: () => '查看回答引用与本会话的文档摘录' }],
           });
           panelRuntime = runtime; notifyRuntime();
-          return () => { unregister(); store.clear(); runtime.trees.clear(); if (panelRuntime === runtime) {panelRuntime = null;notifyRuntime();} };
+          return () => { unregister(); store.clear(); runtime.trees.clear(); if (panelRuntime === runtime) {manualReads.clear();panelRuntime = null;notifyRuntime();} };
         });
         if (typeof child.inject === 'function') child.inject(['sessions'], sessionCtx => {
           sessionCtx.effect(() => followSession(runtime, sessionCtx.sessions));

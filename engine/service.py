@@ -576,7 +576,14 @@ def attach_source_cards(result, catalogue=_UNSET, selected=None, workspace=None)
             relative_path=relative or None)
         for field in ("structureType", "fallbackReason", "bodyStartLine", "contentWarnings"):
             if field in item: item["sourceCard"][field] = item[field]
+        window = item.get("contextWindow")
+        if window:
+            first, last = window.get("before", item), window.get("after", item)
+            window["location"] = source_card.location(first["startLine"], last["endLine"],
+                                                       first["startChar"], last["endChar"], record=record)
         pdf_original.attach(item['sourceCard'], record, selected, workspace, reader.derive_secret(TOKEN))
+    from first_hit_context import fit_response
+    fit_response(result)
     return result
 
 
@@ -795,6 +802,10 @@ def elapsed_seconds(job):
 def _state_payload(identity, job):
     """The public lifecycle view of one job: state, terminal result, and the deadline it is under."""
     result = job.get("result")
+    owner = job.get("owner") or {}
+    if result and result.get("relatedDocuments") and owner.get("session"):
+        key = read_session_key(owner["session"], owner.get("workspace"))
+        result = {**result, "sessionReadsRemaining": READ_SESSIONS.reads_remaining(key)}
     state = job_state(job)
     return {"id": identity, "requestId": job.get("requestId"), "state": state,
             "terminal": job_settled(job) and state in (STATE_COMPLETED, STATE_FAILED, STATE_CANCELLED) and result is not None,

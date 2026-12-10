@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Open a document from a post-search title lead with **读取此文**. The source panel shows the verified text and location. Reading another window uses the local read service. Revisiting an open window adds no search or model request.
+- Show neighbouring text around verified first hits and use same-document passages to distinguish measured reactions from control experiments. Unread titles are kept separate from answer citations.
+
 ## 0.1.1
 
 - Show progress, completion time, and actionable errors when checking a MinerU provider. The cloud check reports whether a token is configured. Token validity is confirmed by an actual request.

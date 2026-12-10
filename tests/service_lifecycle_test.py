@@ -64,6 +64,26 @@ class LifecycleCase(unittest.IsolatedAsyncioTestCase):
     def cancel_body(self, session="session-a"):
         return service.CancelRequest(workspace=str(self.root), libraryId="fixture", session=session)
 
+    def test_title_lead_budget_is_scoped_and_refreshed_without_spending_a_read(self):
+        sessions = service.reader.Sessions(max_reads=2, max_chars=500, min_chars=200)
+        owner = service.owner_of(str(self.root), "fixture", "session-a")
+        result = {"status": "partial", "relatedDocuments": [{"title": "lead"}]}
+        job = {"result": result, "owner": owner, "state": service.STATE_COMPLETED}
+        with patch.object(service, "READ_SESSIONS", sessions):
+            def snapshot():
+                return service.build_state_payload("test", job)["result"]
+            self.assertEqual(snapshot()["sessionReadsRemaining"], 2)
+            self.assertEqual(snapshot()["sessionReadsRemaining"], 2)
+            state, _ = sessions.reserve(service.read_session_key("session-a", str(self.root)), 500)
+            self.assertEqual(snapshot()["sessionReadsRemaining"], 1)
+            sessions.charge(state, 301)
+            self.assertEqual(snapshot()["sessionReadsRemaining"], 0)
+            job["owner"] = service.owner_of(str(self.root), "fixture", "session-b")
+            self.assertEqual(snapshot()["sessionReadsRemaining"], 2)
+            job["result"] = {"status": "partial", "evidence": []}
+            self.assertNotIn("sessionReadsRemaining", snapshot())
+        self.assertNotIn("sessionReadsRemaining", result)
+
     async def settle(self, job=None, timeout=5.0):
         """Let the loop run until the job's task is done (or the timeout expires)."""
         deadline = time.monotonic() + timeout

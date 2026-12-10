@@ -21,6 +21,7 @@ import type { SourceCard, SourceLocation } from './contracts.js';
 export interface SourcePayload {
   /** Cards in result order. Empty for a call that produced no sources. */
   sources: SourceCard[];
+  titleLeads?: {title: string; readRef: string}[];
   answerCitations?: AnswerCitationMap;
   /** True when the tool capped its own output, so an empty tail must not read as "nothing else exists". */
   truncated?: boolean;
@@ -39,7 +40,8 @@ export function sourcesOf(value: unknown): SourceCard[] {
   const cards = (items: unknown): SourceCard[] => (Array.isArray(items) ? items : [])
     .map(item => (item as { sourceCard?: SourceCard } | undefined)?.sourceCard)
     .filter((card): card is SourceCard => Boolean(card));
-  if (Array.isArray(record.evidence)) return cards(record.evidence);
+  if (Array.isArray(record.evidence)) return record.evidence.flatMap(item =>
+    item?.sourceCard ? [item.contextWindow ? { ...item.sourceCard, contextWindow: item.contextWindow } : item.sourceCard] : []);
   if (Array.isArray(record.documents)) return cards(record.documents);
   // The enumeration result names its items `entries`, and they carry the same catalogue cards: a page of a
   // library's contents must render through the same card as a single located document.
@@ -100,7 +102,8 @@ export function cardText(card: SourceCard, index: number): string {
     : (IDENTITY_LABEL[card.status.identity] ?? card.status.identity);
   const excerpt = card.excerpt?.trim() ? card.excerpt.trim() : '（本次调用未包含摘录）';
   const origin = card.fallbackReason === 'exact-local-match' && card.citationOrigin === 'source-window'
-    ? '本地精确补查' : (card.citationOrigin ?? '（未标注）');
+    ? '本地精确补查' : card.citationOrigin === 'source-window' && card.fallbackReason === 'same-document-measurement'
+    ? '同篇实验段落（本地原文）' : (card.citationOrigin ?? '（未标注）');
   return [
     `来源 ${index + 1}｜${card.title ?? '（目录无标题）'}`,
     `文件 ${card.fileName ?? card.relativePath ?? '（未知）'}｜库 ${card.libraryId}`,

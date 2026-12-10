@@ -279,6 +279,13 @@ class Sessions:
     def charge(self, state, chars):
         state["chars"] += max(0, int(chars))
 
+    def reads_remaining(self, key):
+        """Read-count headroom now, or zero when even a minimum window cannot be admitted."""
+        state = self._state.get(key, {})
+        if self._max_chars - state.get("chars", 0) < self._min_chars:
+            return 0
+        return max(0, self._max_reads - state.get("reads", 0))
+
     def report(self, state):
         return {"readsUsed": state["reads"], "readsLimit": self._max_reads,
                 "sessionCharsUsed": state["chars"], "sessionCharsLimit": self._max_chars,

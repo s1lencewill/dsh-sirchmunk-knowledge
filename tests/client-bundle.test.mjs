@@ -24,6 +24,7 @@ const sourceText = readFileSync(SOURCE_PATH, 'utf8');
 
 let frame = null;
 const React = {
+  useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
   createElement(type, props, ...children) {
     return {
       type, props: props ?? {},
@@ -193,6 +194,37 @@ test('a failure whose code is not in the closed table is shown as unknown, never
   const rendered = render(SourceCard, { block, callId: 'c-unknown' });
   assert.match(rendered.text, /KNOWLEDGE_UNKNOWN/);
   assert.doesNotMatch(rendered.text, /NOT_A_KNOWN_CODE/);
+});
+
+test('a title-only search offers a manual read and never turns it into an answer citation', async () => {
+  const Card = sourceCardComponent(), ref='kref-abc12345', next='kref-next1234';
+  const lead={title:'合成实验报告',readRef:ref};
+  const props={sessionId:'session-a',block:{...settled([]), call:{name:'knowledge_search'},
+    content:[{type:'text',text:JSON.stringify({relatedDocuments:[lead]})}]}};
+  const show=()=>render(Card,props);
+  const old=globalThis.fetch, calls=[], first=Promise.withResolvers();
+  globalThis.fetch=async(url, options)=>{
+    const arg=JSON.parse(options.body);
+    assert.deepEqual(arg,{libraryAction:'readTitleLead',reference:calls.length?next:ref});
+    assert.match(url,/sessionId=session-a$/);
+    calls.push(arg);
+    if(calls.length===1) await first.promise;
+    const n=calls.length, excerpt=n===1?'第一段逐字正文。':'第二段逐字正文。';
+    return {ok:true,json:async()=>({card:{libraryId:'samples',excerpt,citationOrigin:'read',
+      location:{startLine:n,endLine:n},status:{locationVerified:true}},nextRef:n===1?next:null})};
+  };
+  try{
+    const initial=show();assert.match(initial.text,/仅题名线索/);
+    assert.doesNotMatch(initial.text,/逐字正文|零结果|\[1\]/);assert.equal(calls.length,0);
+    const button=click(initial,'读取此文');button.props.onClick();assert.equal(calls.length,1);
+    first.resolve();await new Promise(setImmediate);
+    assert.match(show().text,/已手动读取正文[\s\S]+L1[\s\S]+第一段逐字正文/);
+    click(show(),'读取下一段');await new Promise(setImmediate);
+    assert.match(show().text,/第二段逐字正文/);
+    click(show(),'上一段');assert.match(show().text,/第一段逐字正文/);
+    assert.equal(calls.length,2);
+    assert.match(render(Card,{...props,sessionId:'session-other'}).text,/仅题名线索/);
+  }finally{globalThis.fetch=old;}
 });
 
 test('listing libraries renders a list card, not the zero-result sentence', () => {
@@ -514,7 +546,7 @@ test('a signed file handle in a record cannot reach the screen', () => {
 
 test('a short key with separators cannot reach the screen either', () => {
   // The case that defeats any character-or-length rule: short segments joined by separators.
-  const key = 'sk-synthetic-public-fixture-not-a-real-credential';
+  const key = 'sk-abcd-efgh-ijkl-mnop-0123';
   const { text } = render(sourceCardComponent(), {
     block: stopped({ code: 'KNOWLEDGE_LIBRARY_NOT_SELECTED', detail: { tool: key, serviceCode: key, layer: key } }),
   });
