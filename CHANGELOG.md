@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Show progress, completion time, and actionable errors when checking a MinerU provider. The cloud check reports whether a token is configured. Token validity is confirmed by an actual request.
+- Supplement retrieval with verified local excerpts when indexed evidence is incomplete or a DEEP worker exits without a result. Preserve the underlying failure when no local excerpt matches, and honor cancellation.
+
 ## 0.1.0
 
 - Select the session library before sending the first message. Browse documents from the knowledge library and inspect excerpts and verified PDF pages beside the answer.

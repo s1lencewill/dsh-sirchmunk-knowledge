@@ -6,6 +6,11 @@ on:
         description: Full 40-character SHA of the prior allowlisted candidate in this repository
         required: true
         type: string
+      previous_host_version:
+        description: Exact DSH version compatible with the previous archive
+        default: '0.2.0-rc.2'
+        required: true
+        type: string
       candidate_sha256:
         description: SHA256 of the reviewed final npm archive; mismatch rejects the run
         required: true
@@ -26,6 +31,7 @@ jobs:
       PYTHONIOENCODING: utf-8
       PYTHONDONTWRITEBYTECODE: '1'
       PREVIOUS_REF: ${{ inputs.previous_ref }}
+      PREVIOUS_HOST_VERSION: ${{ inputs.previous_host_version }}
       EXPECTED_CANDIDATE_SHA: ${{ inputs.candidate_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -58,7 +64,8 @@ jobs:
           $hostPackage = Join-Path $npmRoot '@deepseek-ai/dsh'
           if (-not (Test-Path (Join-Path $hostPackage 'package.json'))) { throw 'Installed DSH package missing' }
           "DSH_BIN_DIR=$hostPackage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          npm install --prefix .local/ci/previous-host @deepseek-ai/dsh@0.2.0-rc.2 --ignore-scripts
+          if ($env:PREVIOUS_HOST_VERSION -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$') { throw 'The previous DSH version must be exact' }
+          npm install --prefix .local/ci/previous-host "@deepseek-ai/dsh@$env:PREVIOUS_HOST_VERSION" --ignore-scripts
           if ($LASTEXITCODE) { throw 'Prior pinned DSH host install failed' }
           npm run build
           if ($LASTEXITCODE) { throw 'Build failed' }
