@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 import sys
 import tempfile
@@ -20,16 +19,18 @@ CONTROL = "Separate experiments measured ozone self-decomposition. Ozone decayed
 class ReactionPassagesTest(unittest.TestCase):
     def search(self, text, snippet, query=QUERY, changed=False):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "untitled.md"
+            root = Path(tmp) / "library"
+            root.mkdir()
+            path = root / "untitled.md"
             raw = text.replace("\n", "\r\n").encode("utf-8-sig")
             path.write_bytes(raw)
-            manifest = {str(path): {"source": str(path), "relativePath": path.name, "bytes": len(raw),
-                                    "version": hashlib.sha256(raw).hexdigest()}}
+            manifest, warnings = pipeline.build_snapshot(root, Path(tmp) / "job")
+            snapshot_path, = manifest
             if changed:
                 path.write_bytes(raw + b"changed")
             result = pipeline.finalize({"status": "partial", "candidates": [{
-                "file": str(path), "snippets": [snippet]}]}, manifest,
-                {"libraryId": "fixture", "query": query, "mode": "FAST"}, [])
+                "file": snapshot_path, "snippets": [snippet]}]}, manifest,
+                {"libraryId": "fixture", "query": query, "mode": "FAST"}, warnings)
         for hit in result["evidence"]:
             self.assertEqual(text[hit["startChar"]:hit["endChar"]], hit["excerpt"])
             self.assertEqual(text[:hit["startChar"]].count("\n") + 1, hit["startLine"])
