@@ -7,6 +7,7 @@ import {compareVersions, parseVersion, satisfiesRange} from '../trial/version-ra
 // table proves the local implementation answers like the host's own `semver.satisfies(..., { includePrerelease: true })`
 // for the declarations this plugin uses - including the prerelease ordering the host relies on.
 const RANGES = [
+  '>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0',
   '>=0.2.2-rc.1 <0.3.0-0',
   '>=0.2.2-rc.5 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0',
   '0.2.3-alpha.2',
@@ -16,7 +17,7 @@ const RANGES = [
 const VERSIONS = [
   '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-rc.5', '0.2.1', '0.2.2-rc.1', '0.2.2-rc.5', '0.2.2',
   '0.2.3-0', '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-beta.1', '0.2.3-rc.1', '0.2.3', '0.2.4',
-  '0.3.0-0', '0.3.0', '0.10.0', '1.0.0',
+  '0.3.0-0', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0', '0.4.0-0', '0.4.0-rc.1', '0.4.0', '0.10.0', '1.0.0',
 ];
 test('the local range check answers exactly like semver with includePrerelease',()=>{
  for(const range of RANGES)for(const version of VERSIONS){

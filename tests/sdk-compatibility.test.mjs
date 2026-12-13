@@ -12,15 +12,21 @@ const SDK=['@deepseek-ai/dsh-tools','@deepseek-ai/dsh-llm'];
 test('the declared range is one the pinned build SDK satisfies',()=>{
  for(const name of SDK){
   const supported=pkg.peerDependencies[name];
-  assert.match(supported,/<0\.3\.0-0$/,`${name} must refuse the next minor line explicitly`);
+  assert.match(supported,/<0\.4\.0-0$/,`${name} must refuse the next minor line explicitly`);
   assert.ok(satisfiesRange(pkg.devDependencies[name],supported),`${name} build SDK must satisfy its own range`);
   assert.equal(require(name+'/package.json').version,pkg.devDependencies[name]);
  }
 });
 test('the declaration accepts the verified hosts and refuses everything outside them',()=>{
- const supported=pkg.peerDependencies['@deepseek-ai/dsh-tools'];
- for(const version of ['0.2.2-rc.1','0.2.2-rc.5','0.2.3-alpha.2','0.2.3'])assert.ok(satisfiesRange(version,supported),`${version} is a verified target`);
- for(const version of ['0.2.1-rc.5','0.2.1','0.2.0-rc.2','0.3.0-0','0.3.0','1.0.0'])assert.ok(!satisfiesRange(version,supported),`${version} is outside the declaration`);
+ for (const name of SDK) {
+  const supported = pkg.peerDependencies[name];
+  for (const version of ['0.2.2-rc.1','0.2.2-rc.5','0.2.3-alpha.2','0.2.3','0.3.0-rc.1','0.3.0']) {
+   assert.ok(satisfiesRange(version,supported), `${name} should accept ${version}`);
+  }
+  for (const version of ['0.2.1-rc.5','0.2.1','0.2.0-rc.2','0.3.0-0','0.3.0-alpha.1','0.4.0-0','0.4.0-rc.1','0.4.0','1.0.0']) {
+   assert.ok(!satisfiesRange(version,supported), `${name} should reject ${version}`);
+  }
+ }
 });
 test('an old host is refused before staging any SDK binding',t=>{
  const base=resolve('.local/compat-sdk-tests');mkdirSync(base,{recursive:true});const root=mkdtempSync(join(base,'case-'));
@@ -28,7 +34,9 @@ test('an old host is refused before staging any SDK binding',t=>{
  const app=join(root,'app'),host=join(root,'host');mkdirSync(app);mkdirSync(join(host,'node_modules/@deepseek-ai/dsh-tools'),{recursive:true});
  writeFileSync(join(app,'package.json'),JSON.stringify({peerDependencies:{'@deepseek-ai/dsh-tools':pkg.peerDependencies['@deepseek-ai/dsh-tools']}}));
  writeFileSync(join(host,'node_modules/@deepseek-ai/dsh-tools/package.json'),JSON.stringify({name:'@deepseek-ai/dsh-tools',version:'0.2.0-rc.2'}));
- assert.throws(()=>bindHostDependencies(app,join(host,'entry.js')),/expected >=0\.2\.2-rc\.1 <0\.3\.0-0, got 0\.2\.0-rc\.2/);
+ assert.throws(()=>bindHostDependencies(app,join(host,'entry.js')), {
+  message: `Host peer version mismatch: @deepseek-ai/dsh-tools; expected ${pkg.peerDependencies['@deepseek-ai/dsh-tools']}, got 0.2.0-rc.2`,
+ });
 });
 test('a host runtime inside the range is bound even when its peer version differs from the build SDK',t=>{
  const base=resolve('.local/compat-sdk-tests');mkdirSync(base,{recursive:true});const root=mkdtempSync(join(base,'case-'));

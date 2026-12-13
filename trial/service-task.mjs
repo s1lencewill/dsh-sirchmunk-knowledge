@@ -57,6 +57,7 @@ import {
   processChildren, processFacts, processTree, readJson, readPidFile, requireInstance, run, sleep, taskNameFor,
   verifyIdentity, waitForHealth, writeJson, writePidFile,
 } from './lib.mjs';
+import { installedBuildHeaders } from './release-build.mjs';
 
 const USAGE = [
   'node trial/service-task.mjs <command> --target <dir> [options]',
@@ -849,7 +850,8 @@ async function status() {
   let libraries = null;
   let librariesByWorkspace = [];
   const libraryRecords = [];
-  if (health.status === 200 && existsSync(paths.token)) {
+  const buildHeaders = health.status === 200 ? installedBuildHeaders(paths.app, health.body) : null;
+  if (buildHeaders && existsSync(paths.token)) {
     const token = readFileSync(paths.token, 'utf8').trim();
     // A library is visible only to a session *inside* its declared workspace, so asking one arbitrary
     // directory would report "none" for a healthy instance. The declared workspaces are read from the
@@ -859,7 +861,7 @@ async function status() {
     const workspaces = declared.length ? [...new Set(declared)] : [paths.data];
     for (const workspace of workspaces) {
       const listed = await httpJson(`http://127.0.0.1:${port}/libraries?workspace=${encodeURIComponent(workspace)}`,
-        { headers: { authorization: `Bearer ${token}` } });
+        { headers: { authorization: `Bearer ${token}`, ...buildHeaders } });
       if (listed.status === 200 && Array.isArray(listed.body)) {
         libraryRecords.push(...listed.body);
         librariesByWorkspace.push({ workspace, ids: listed.body.map(entry => entry.id) });
@@ -889,7 +891,7 @@ async function status() {
       ? { pid: service.pid, alive: serviceAlive !== null, port, portHeldBy: portHolder, portIsOurs }
       : { pid: null, alive: false, port, portHeldBy: portHolder, portIsOurs: false },
     health: health.status === 200
-      ? { isolation: health.body?.isolation, isolationActive: health.body?.isolationActive,
+      ? { compatible: buildHeaders !== null, isolation: health.body?.isolation, isolationActive: health.body?.isolationActive,
           providerBudget: health.body?.providerBudget, readLimits: health.body?.readLimits }
       : { http: health.status, error: health.error ?? null },
     libraries,
@@ -924,17 +926,21 @@ async function status() {
     } else {
       say(`  health      unreachable (HTTP ${health.status}${health.error ? `: ${health.error}` : ''})`);
     }
-    say(`  libraries   ${libraries && libraries.length
-      ? libraries.map(entry => `${entry.id}${entry.name ? ` (${entry.name})` : ''}`).join(', ')
-      : 'none visible to any declared workspace'}`);
+    let summary = 'none visible to any declared workspace';
+    if (health.status !== 200) summary = 'unavailable (health check failed)';
+    else if (!buildHeaders) summary = 'unavailable (installed build or runtime mismatch)';
+    else if (librariesByWorkspace.some(entry => entry.http !== undefined)) summary = 'library listing incomplete';
+    else if (libraries?.length) summary = libraries.map(entry => `${entry.id}${entry.name ? ` (${entry.name})` : ''}`).join(', ');
+    say(`  libraries   ${summary}`);
     for (const entry of librariesByWorkspace) {
-      say(`              ${entry.workspace} -> ${entry.ids.length ? entry.ids.join(', ') : '(none)'}`);
+      const result = entry.http !== undefined ? `unavailable (HTTP ${entry.http})` : entry.ids.join(', ') || '(none)';
+      say(`              ${entry.workspace} -> ${result}`);
     }
     if (stopRequested()) say('  stop marker present: the next supervisor start will refuse until `start` clears it');
     say(`  log         ${paths.supervisorLog}`);
     say('');
   }
-  return health.status === 200 ? 0 : 1;
+  return buildHeaders && librariesByWorkspace.every(entry => entry.http === undefined) ? 0 : 1;
 }
 
 // ------------------------------------------------------------------------------------------------ dispatch

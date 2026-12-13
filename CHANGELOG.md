@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Support DSH 0.3.x starting with 0.3.0-rc.1, including the bundled desktop host. Keep compatibility with DSH 0.2.x from 0.2.2-rc.1.
+- Fix the library list in the service status command. It now verifies the installed build and runtime, sends the matching build ID, and reports when a workspace query fails.
+- Upgrade the plugin and its knowledge service together, then restart the active hosts. Existing libraries and settings are preserved.
+
 ## 0.1.2
 
 - Open a document from a post-search title lead with **读取此文**. The source panel shows the verified text and location. Reading another window uses the local read service. Revisiting an open window adds no search or model request.

@@ -1,6 +1,6 @@
 # DSH Sirchmunk Knowledge
 
-[简体中文](README.md) · [Release](https://github.com/s1lencewill/dsh-sirchmunk-knowledge/releases/tag/v0.1.0) · [npm](https://www.npmjs.com/package/@s1lencewill/dsh-knowledge) · [Quickstart](docs/QUICKSTART.md)
+[简体中文](README.md) · [Changelog](CHANGELOG.md) · [npm](https://www.npmjs.com/package/@s1lencewill/dsh-knowledge) · [Quickstart](docs/QUICKSTART.md)
 
 ![DSH Sirchmunk Knowledge cover with a whale-girl mascot, PDF and Markdown Q&A, and a cited source page](docs/assets/cover.png)
 
@@ -44,9 +44,9 @@ Use it when you already have a set of references and want to check a reported co
 
 ## Install
 
-Bring **Windows, Node.js 24+, Python 3.13**, and a DSH runtime in the declared range (`>=0.2.2-rc.1 <0.3.0-0`). An independent instance is a good starting point.
+You need **Windows, Node.js 24+, Python 3.13** and DSH 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1`. The desktop runtime may differ from the Web CLI.
 
-1. Download `0.1.0` from [GitHub Releases](https://github.com/s1lencewill/dsh-sirchmunk-knowledge/releases/tag/v0.1.0) or npm. Match its SHA256 to the checksum on the release.
+1. Run `npm pack @s1lencewill/dsh-knowledge@0.1.3`, extract the archive, and open its `package` directory. When upgrading, update the plugin and knowledge service together and restart each active DSH host.
 2. Prepare the AppContainer runtime and pinned search tools with the [runtime build guide](docs/RUNTIME-BUILD.md).
 3. Run `trial/install.mjs`, `doctor`, and `start` as described in the [quickstart](docs/QUICKSTART.md). Add a DSH workspace and select a document folder. Installing the DSH bundle through npm or a plugin catalogue still requires the knowledge service to be configured.
 

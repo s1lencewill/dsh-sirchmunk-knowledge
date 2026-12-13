@@ -8,3 +8,10 @@ export function compatibleInstalledHealth(app,health){
   return /^[a-f0-9]{64}$/.test(expected.id) && health?.build?.id===expected.id && health.build.valid===true && health.build.protocol===expected.protocol && health.runtimeBuild?.status==='verified';
  }catch{return false;}
 }
+
+// Source-only builds omit the header. A packaged service requires the matching installed build.
+export function installedBuildHeaders(app, health) {
+  if (!compatibleInstalledHealth(app, health)) return null;
+  if (!existsSync(join(app, 'RELEASE-MANIFEST.json'))) return health?.build ? null : {};
+  return { 'X-Knowledge-Build': health.build.id };
+}

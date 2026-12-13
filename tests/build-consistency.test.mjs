@@ -5,10 +5,24 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {releaseBuild,compatibleHealth} from '../lib/build.js';
+import {installedBuildHeaders} from '../trial/release-build.mjs';
 import {KnowledgeClient} from '../lib/client.js';
 import {renderBrowser,createIdentity} from '../scripts/build-identity.mjs';
 const id='a'.repeat(64),other='b'.repeat(64), build={id,version:'same',protocol:1,runtimeInputs:{'engine/worker.py':id},browserSHA256:id,valid:true};
 const good={build:{...build},runtimeBuild:{status:'verified'}};
+test('library status sends only the verified installed build and fails closed on drift', t => {
+ const app = mkdtempSync(join(tmpdir(), 'knowledge-build-'));
+ t.after(() => rmSync(app, {recursive:true, force:true}));
+ assert.deepEqual(installedBuildHeaders(app, {}), {});
+ assert.equal(installedBuildHeaders(app, good), null);
+ writeFileSync(join(app, 'RELEASE-MANIFEST.json'), '{}');
+ assert.equal(installedBuildHeaders(app, good), null);
+ mkdirSync(join(app, 'lib'));
+ writeFileSync(join(app, 'lib/build-identity.json'), JSON.stringify(build));
+ assert.deepEqual(installedBuildHeaders(app, good), {'X-Knowledge-Build':id});
+ assert.equal(installedBuildHeaders(app, {...good,build:{...build,id:other}}), null);
+ assert.equal(installedBuildHeaders(app, {...good,runtimeBuild:{status:'stale'}}), null);
+});
 test('same version but different build is refused; missing and stale runtime are refused',()=>{
  assert.equal(compatibleHealth(good,build),true);
  for(const value of [{},{...good,build:{...build,id:other}},{...good,runtimeBuild:{status:'stale'}},{...good,build:{...build,valid:false}}])assert.equal(compatibleHealth(value,build),false);
