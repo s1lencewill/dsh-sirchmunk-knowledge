@@ -10,6 +10,7 @@ dependencies are built from, and hashing tens of thousands of files at every sta
 more than it protects.
 """
 import hashlib
+from importlib.machinery import EXTENSION_SUFFIXES
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,17 @@ ENGINE_FILES = ("worker.py", "runtime.py", "sirchmunk_compat.py", "ipc.py", "llm
                 "container_entry.py", "runtime_min.py")
 BUILD_INPUTS = ("engine/requirements-win-py313.lock", "tools/rga/cache-path-fallback.patch")
 MANIFEST_NAME = "stage-manifest.json"
+SUPPORTED_PYTHON = ((3, 12), (3, 13))
+
+
+def python_issue():
+    """The lock and the staged native modules target regular 64-bit Windows CPython."""
+    version = sys.version_info[:2]
+    if (version not in SUPPORTED_PYTHON or sys.implementation.name != "cpython"
+            or EXTENSION_SUFFIXES[0] != ".cp%d%d-win_amd64.pyd" % version):
+        return "Windows x64 CPython 3.12 or 3.13 required, got %s %s (%s)" % (
+            sys.implementation.name, sys.version.split()[0], EXTENSION_SUFFIXES[0])
+    return ""
 
 
 def prune_spec():
@@ -94,6 +106,9 @@ def read(runtime):
 
 def verify(runtime, project, tools=None):
     """Return (ok, detail). `detail` names the first drifted inputs, or the missing manifest."""
+    issue = python_issue()
+    if issue:
+        return False, issue
     recorded = read(runtime)
     if recorded is None:
         return False, "no %s in %s - re-run scripts/stage-appcontainer-runtime.py" % (MANIFEST_NAME, runtime)

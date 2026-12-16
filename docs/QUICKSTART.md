@@ -16,7 +16,7 @@ correct. See [LIMITATIONS.md](LIMITATIONS.md) — read that before you rely on a
 | **Windows 10/11** | the isolation path uses the Windows AppContainer | — |
 | **Node.js ≥ 24** | For the DSH 0.3.0-rc.1 CLI use Node 24.22.3 or later in the 24.x series, or Node 26.13.1+. Desktop bundles its own runtime. | `node --version` |
 | **DSH** 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1` | Check the desktop runtime separately from the Web CLI. Restart each active host after updating the plugin. | Desktop version or `dsh --version` |
-| **Python 3.13** | runs the knowledge service | `python -c "import sys;print(sys.version)"` |
+| **Windows x64 CPython 3.12 or 3.13** | runs the knowledge service | `python -c "import sys;print(sys.version)"` |
 | **The pinned Python packages** | the service's imports | see step 2 |
 | **A model provider** | answers your questions; the engine also uses it for retrieval | a DeepSeek API key in DSH's credential store |
 | **The container runtime** | the service runs the engine with `isolation=required` and refuses to start without it | `doctor` tells you |
@@ -29,12 +29,13 @@ reports it missing. Nothing here silently disables isolation instead.
 ## 2. Install the service's Python packages
 
 ```powershell
-py -3.13 -m venv .venv
+py -3.12 -m venv .venv  # or use py -3.13
 .venv\Scripts\python.exe -m pip install -r engine\requirements-win-py313.lock
 ```
 
-The lock file pins all 96 distributions, including `sirchmunk==0.1.0`. If your Python is not 3.13 the service
-will refuse to start; `doctor` says so explicitly rather than running anyway.
+Both versions use the same 97 pins in `engine/requirements-win-py313.lock`. The historical filename is retained for package verification. Use standard 64-bit CPython with the GIL enabled.
+
+When changing Python versions, use a fresh checkout and virtual environment. Stop the instance, rebuild the [AppContainer runtime](RUNTIME-BUILD.md) with the same interpreter (including patch version), and pass both `--python` and `--runtime-from` to the installer. This update changes the runtime file list, so existing 3.13 installations also need a newly staged runtime. Keep the old virtual environment for rollback.
 
 ## 3. Install the trial instance
 
@@ -373,7 +374,7 @@ Markdown 回退窗口按结构和中英文查询特征选择原文；metadata �
 
 可复现示例。选入一份包含图 1 及题注的 PDF 和一份 Markdown，提问「图 1 的图注给出的时间范围是多少？文中有没有给出峰值？」回答完成后点 **来源**，再点相应引用编号。右栏展示逐字摘录和有版本绑定的 PDF 原页。整页渲染保留矢量曲线、坐标轴和文字。可靠图框可用时会显示裁剪图，可切换到 **查看整页**。原件变化后请用 **检查更新** 重建并重新引用。旧来源卡仍能显示摘录和已记录的定位。
 
-默认建库无需 MinerU 账号。预检、发布和原页查看都在本机完成。Python 安装锁包含 `pypdfium2`，升级现有实例时请先在实例所用的 Python 3.13 环境安装新版锁里的依赖，并按本指南准备与新版匹配的隔离运行时。
+默认建库无需 MinerU 账号。预检、发布和原页查看都在本机完成。Python 安装锁包含 `pypdfium2`，升级现有实例时请先在实例所用的 Windows x64 CPython 3.12 或 3.13 环境安装新版锁里的依赖，并按本指南准备与新版匹配的隔离运行时。
 
 **扫描件和复杂图表**可从该库的 **增强解析 PDF** 处理。选一种方式和已登记的 PDF，先检查可用性，再预览文件、页数、去向和传输量，确认后开始。关闭或刷新页面后，从同一会话重新打开增强解析，可以查看已有任务。任务显示 **解析完成 · 待入库** 时，点 **查看结果并入库**，核对页码、图片和文字，再点 **确认入库**。入库结果页会列出库名和本次入库的 PDF。点 **返回解析任务** 可核对任务里的 **已入库** 状态。
 

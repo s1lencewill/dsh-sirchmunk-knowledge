@@ -1,6 +1,6 @@
 """Build the container runtime as a new directory, validate it, then swap it in.
 
-Run with the project's Python 3.13 venv. Re-run after dependency changes: the service compares the
+Run with the project's CPython 3.12 or 3.13 venv. Re-run after dependency changes: the service compares the
 staged manifest against the current lock, patch, engine sources and tool binaries and refuses to
 start when they have drifted.
 
@@ -16,15 +16,19 @@ import sys
 
 project = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(project / "engine"))
-import runtime_min
 import staging
+
+issue = staging.python_issue()
+if issue:
+    raise SystemExit(issue)
+if Path(sys.prefix).resolve() != (project / ".venv").resolve():
+    raise SystemExit("Run with this project's .venv/Scripts/python.exe")
+
+import runtime_min
 
 root = project / ".local/appcontainer-runtime"
 staged = project / ".local/appcontainer-runtime.new"
 previous = project / ".local/appcontainer-runtime.old"
-
-if sys.version_info[:2] != (3, 13) or Path(sys.prefix).resolve() != (project / ".venv").resolve():
-    raise SystemExit("Run with this project's Python 3.13 venv")
 
 if staged.exists():
     shutil.rmtree(staged)
@@ -34,7 +38,9 @@ for pattern in ("python*.exe", "*.dll"):
     for file in base.glob(pattern):
         shutil.copy2(file, staged / file.name)
 shutil.copytree(base / "DLLs", staged / "DLLs", dirs_exist_ok=True)
-shutil.copytree(base / "Library/bin", staged / "Library/bin", dirs_exist_ok=True)
+# Conda stores extra native dependencies here. Standalone CPython ships them in DLLs.
+if (base / "Library/bin").is_dir():
+    shutil.copytree(base / "Library/bin", staged / "Library/bin", dirs_exist_ok=True)
 shutil.copytree(base / "Lib", staged / "Lib", ignore=shutil.ignore_patterns("site-packages", "__pycache__"),
                 dirs_exist_ok=True)
 # Site-packages is pruned while it is copied. The keep-set is measured (engine/runtime_min.py):
@@ -61,10 +67,10 @@ CHECK = (
     "names = %r\n"
     "modules = [importlib.import_module(name) for name in names]\n"
     "print('DSH_KNOWLEDGE_PROBE=' + json.dumps({\n"
-    "    'prefix': sys.prefix,\n"
+    "    'prefix': sys.prefix, 'version': list(sys.version_info[:3]),\n"
     "    'modules': {m.__name__: str(pathlib.Path(m.__file__).resolve()) for m in modules}}))\n"
 ) % (list(runtime_min.VALIDATE_IMPORTS),)
-probe = subprocess.run([str(staged / "python.exe"), "-c", CHECK], capture_output=True, text=True,
+probe = subprocess.run([str(staged / "python.exe"), "-I", "-B", "-c", CHECK], capture_output=True, text=True,
                        timeout=300, env=dict(os.environ, PYTHONNOUSERSITE="1"))
 
 
@@ -79,6 +85,8 @@ lines = [line for line in probe.stdout.splitlines() if line.startswith("DSH_KNOW
 if not lines:
     fail("the validation probe produced no result")
 facts = json.loads(lines[-1].split("=", 1)[1])
+if facts["version"] != list(sys.version_info[:3]):
+    fail("the copied interpreter differs from the service interpreter")
 if Path(facts["prefix"]).resolve() != staged.resolve():
     fail("the staged interpreter reports prefix %r" % facts["prefix"])
 outside = {name: path for name, path in facts["modules"].items()

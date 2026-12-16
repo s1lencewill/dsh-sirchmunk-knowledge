@@ -74,11 +74,21 @@ class StagingTests(unittest.TestCase):
 
     def test_python_version_change_is_reported(self):
         manifest = staging.describe(self.project, self.tools)
-        manifest["python"] = "3.12.0"
+        manifest["python"] = "3.13.0" if sys.version_info[:2] == (3, 12) else "3.12.0"
         staging.write(self.runtime, manifest)
         ok, detail = staging.verify(self.runtime, self.project, self.tools)
         self.assertFalse(ok)
-        self.assertIn("3.12.0", detail)
+        self.assertIn(manifest["python"], detail)
+
+    def test_supported_windows_abis(self):
+        from unittest.mock import patch
+        for minor, suffix, accepted in ((12, "312", True), (13, "313", True),
+                                        (11, "311", False), (14, "314", False),
+                                        (12, "313", False), (13, "313t", False)):
+            with self.subTest(minor=minor, suffix=suffix), \
+                    patch.object(staging.sys, "version_info", (3, minor, 1)), \
+                    patch.object(staging, "EXTENSION_SUFFIXES", [f".cp{suffix}-win_amd64.pyd"]):
+                self.assertEqual(not staging.python_issue(), accepted)
 
     def test_the_pinned_tool_paths_are_what_gets_hashed(self):
         # Stage, service and the DSH launch environment must agree on the same two absolute paths;

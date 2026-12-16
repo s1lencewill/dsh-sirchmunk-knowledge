@@ -29,7 +29,7 @@ DSH Sirchmunk Knowledge 是 **DeepSeek Harness（DSH）的个人知识库插件*
 
 | 优点 | 使用时要留意 |
 | --- | --- |
-| 在 DSH 对话里完成选库、提问和核对出处，适合一边问一边查原文。 | 当前安装面向 Windows，需要 Python 3.13 和本机 AppContainer 运行时，首次准备有一定成本。 |
+| 在 DSH 对话里完成选库、提问和核对出处，适合一边问一边查原文。 | 当前安装面向 Windows，需要 x64 版 Python 3.12 或 3.13 和本机 AppContainer 运行时，首次准备有一定成本。 |
 | 默认检索由 Sirchmunk 通过文本检索和普通语言模型完成，无需嵌入模型或向量数据库。 | 需要配置可用的模型。远程模型可能接收授权范围内的相关文本，见[数据与隐私说明](docs/PRIVACY.md)。 |
 | 引用保留逐字摘录、位置和文档版本，便于复核数字、单位、图注和上下文。 | 检索可能漏掉必要文献或段落。引用可定位代表位置已经核验，回答的主张是否成立仍需结合原文判断。 |
 | 可按页核查 PDF 抽取问题，并为需要的文件使用增强解析。 | 本地默认抽取依赖 PDF 文本层。扫描件、双栏、公式和表格的抽取质量随文件而异，精确数值建议回原页。 |
@@ -44,9 +44,9 @@ DSH Sirchmunk Knowledge 是 **DeepSeek Harness（DSH）的个人知识库插件*
 
 ## 安装
 
-运行环境需要 **Windows、Node.js 24+、Python 3.13**。DSH 支持 0.2 系列（从 `0.2.2-rc.1` 起）和 0.3 系列（从 `0.3.0-rc.1` 起）。桌面端内置的宿主版本可能与 Web 端不同。
+运行环境需要 **Windows、Node.js 24+、x64 版 CPython 3.12 或 3.13**。DSH 支持 0.2 系列（从 `0.2.2-rc.1` 起）和 0.3 系列（从 `0.3.0-rc.1` 起）。桌面端内置的宿主版本可能与 Web 端不同。
 
-1. 运行 `npm pack @s1lencewill/dsh-knowledge@0.1.3` 下载安装包。解压后，在 `package` 目录中执行后续步骤。升级时请同步更新插件和知识库后端，然后重启正在使用的 DSH 宿主。
+1. 运行 `npm pack @s1lencewill/dsh-knowledge@0.1.4` 下载安装包。解压后，在 `package` 目录中执行后续步骤。升级时请同步更新插件和知识库后端，然后重启正在使用的 DSH 宿主。
 2. 按[运行时构建指南](docs/RUNTIME-BUILD.md)准备本机 AppContainer 运行时和固定版本的检索工具。
 3. 依据[安装指南](docs/QUICKSTART.md)运行 `trial/install.mjs`、`doctor` 和 `start`，再在 DSH 添加工作区与资料文件夹。通过市场或 npm 安装前端插件后，同样需要配置知识库服务。
 

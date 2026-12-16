@@ -29,7 +29,7 @@ Use it when you already have a set of references and want to check a reported co
 
 | Strength | Trade-off |
 | --- | --- |
-| Library selection, questions, and source inspection fit inside a DSH conversation. | Installation currently targets Windows and requires a local Python 3.13 service and AppContainer runtime. |
+| Library selection, questions, and source inspection fit inside a DSH conversation. | Installation currently targets Windows and requires a local x64 CPython 3.12 or 3.13 service and AppContainer runtime. |
 | Sirchmunk uses text retrieval and a regular language model, with no embedding model or vector database required by this plugin. | The retrieval and answer models need configuration. A remote provider may receive authorized excerpts. See [Privacy](docs/PRIVACY.md). |
 | Verbatim excerpts, locations, and document versions help readers verify values, units, and captions. | Retrieval can miss relevant passages or papers. Location verification identifies the excerpt. Whether it supports a claim requires reading the source. |
 | Page-level extraction reports help users decide which documents could benefit from enhanced parsing. | Default local extraction relies on the PDF text layer. Scans, columns, equations, and tables vary in quality. Check the original page for exact values. |
@@ -44,9 +44,9 @@ Use it when you already have a set of references and want to check a reported co
 
 ## Install
 
-You need **Windows, Node.js 24+, Python 3.13** and DSH 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1`. The desktop runtime may differ from the Web CLI.
+You need **Windows, Node.js 24+, x64 CPython 3.12 or 3.13** and DSH 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1`. The desktop runtime may differ from the Web CLI.
 
-1. Run `npm pack @s1lencewill/dsh-knowledge@0.1.3`, extract the archive, and open its `package` directory. When upgrading, update the plugin and knowledge service together and restart each active DSH host.
+1. Run `npm pack @s1lencewill/dsh-knowledge@0.1.4`, extract the archive, and open its `package` directory. When upgrading, update the plugin and knowledge service together and restart each active DSH host.
 2. Prepare the AppContainer runtime and pinned search tools with the [runtime build guide](docs/RUNTIME-BUILD.md).
 3. Run `trial/install.mjs`, `doctor`, and `start` as described in the [quickstart](docs/QUICKSTART.md). Add a DSH workspace and select a document folder. Installing the DSH bundle through npm or a plugin catalogue still requires the knowledge service to be configured.
 

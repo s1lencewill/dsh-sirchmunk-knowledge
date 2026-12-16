@@ -1,6 +1,6 @@
 {
   "name": "@s1lencewill/dsh-knowledge",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "DSH knowledge-base plugin backed by a managed Sirchmunk service",
   "type": "module",
   "main": "lib/index.js",
@@ -88,7 +88,8 @@
     "typescript": "^5.9.0"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24",
+    "python": "3.12.x || 3.13.x"
   },
   "license": "Apache-2.0",
   "repository": {

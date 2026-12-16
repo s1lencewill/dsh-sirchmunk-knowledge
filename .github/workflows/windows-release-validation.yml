@@ -20,6 +20,10 @@ permissions:
 jobs:
   cold-build-install:
     runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.13']
     timeout-minutes: 90
     defaults:
       run:
@@ -44,7 +48,7 @@ jobs:
       - uses: conda-incubator/setup-miniconda@fc2d68f6413eb2d87b895e92f8584b5b94a10167 # v3
         with:
           activate-environment: release-base
-          python-version: '3.13'
+          python-version: ${{ matrix.python }}
           auto-activate-base: false
           miniconda-version: latest
       - name: Create a fresh project environment (no dependency caches)
@@ -127,7 +131,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: clean-windows-release-validation
+          name: clean-windows-release-validation${{ matrix.python == '3.12' && '-py312' || '' }}
           path: |
             .local/ci/results/*.json
             .local/ci/build-consistency/report.json

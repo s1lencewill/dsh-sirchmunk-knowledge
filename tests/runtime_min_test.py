@@ -57,6 +57,13 @@ def measured_payload():
 
 
 class KeepSetTests(unittest.TestCase):
+    def test_duckdb_binary_matches_running_interpreter(self):
+        import _duckdb
+        self.assertIn(Path(_duckdb.__file__).name, runtime_min.KEEP)
+        other = "313" if sys.version_info[:2] == (3, 12) else "312"
+        self.assertNotIn(f"_duckdb.cp{other}-win_amd64.pyd", runtime_min.KEEP)
+        self.assertIn("_duckdb", runtime_min.VALIDATE_IMPORTS)
+
     def test_the_payload_needs_nothing_outside_the_keep_set(self):
         facts = measured_payload()
         missing = sorted(set(facts["tops"]) - set(runtime_min.KEEP))

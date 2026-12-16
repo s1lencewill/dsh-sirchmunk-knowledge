@@ -209,6 +209,34 @@ export function pythonOf(config) {
   return config?.python || null;
 }
 
+/** Use the same interpreter and ABI gate as the builder, before changing an instance or launching it. */
+export function checkPython(python, runtime) {
+  if (!python) return { ok: false, detail: 'No service Python configured.' };
+  const result = run(python, ['-I', '-B', '-c', [
+    'import json, sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'import staging',
+    'print(json.dumps([sys.version.split()[0], staging.python_issue()]))',
+  ].join('\n'), join(APP_ROOT, 'engine')]);
+  if (result.status !== 0) return { ok: false, detail: 'Python probe failed. Select a Windows x64 CPython 3.12 or 3.13 interpreter.' };
+  let probe;
+  try { probe = JSON.parse(result.stdout.trim()); }
+  catch { return { ok: false, detail: 'Unexpected Python probe output.' }; }
+  const [version, issue] = probe;
+  if (issue) return { ok: false, detail: issue };
+  if (runtime) {
+    const staged = readJson(join(runtime, 'stage-manifest.json'))?.python;
+    if (staged !== version) return { ok: false, detail:
+      `Runtime Python ${staged ?? 'unknown'}, service Python ${version}. Rebuild with this interpreter and supply --runtime-from.` };
+    const abi = version.split('.').slice(0, 2).join('');
+    for (const file of ['ready', 'python.exe', `python${abi}.dll`, `Lib/site-packages/_duckdb.cp${abi}-win_amd64.pyd`]) {
+      if (!existsSync(join(runtime, file))) return { ok: false, detail:
+        `Incomplete Python ${version} runtime (missing ${file}). Rebuild and supply --runtime-from.` };
+    }
+  }
+  return { ok: true, detail: version };
+}
+
 /**
  * The directory-picker interaction this instance composes, as patch rows.
  *

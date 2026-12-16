@@ -1,6 +1,6 @@
 # Version and dependencies
 
-**Version:** `0.1.3` — *Windows personal knowledge-base Q&A, based on Sirchmunk, no embedding-model
+**Version:** `0.1.4` — *Windows personal knowledge-base Q&A, based on Sirchmunk, no embedding-model
 branch, verifiable provenance.* A trial build for authorised private trial only: not a release, not published,
 with public-release gates still pending. Original code is Apache-2.0 (LICENSE and NOTICE); third-party components retain their own terms.
 
@@ -12,7 +12,7 @@ with public-release gates still pending. Original code is Apache-2.0 (LICENSE an
 | `lib/browser.js` | the built browser bundle (source card) | yes |
 | `ui/source-card.js` | the hand-written source of the browser bundle | for review |
 | `engine/*.py` | the local knowledge service and its worker | yes |
-| `engine/requirements.in`, `engine/requirements-win-py313.lock` | the pinned Python set (96 distributions) | yes |
+| `engine/requirements.in`, `engine/requirements-win-py313.lock` | the pinned Python set (97 distributions) | yes |
 | `cordis.patch.yml` | the DSH bundle patch that inserts the plugin | yes |
 | `RELEASE-MANIFEST.json` | exact file list, hashes, dependency metadata and source provenance; integrity, not a signature | yes |
 | `trial/*.mjs` | `install` / `doctor` / `start` / `stop` | yes |
@@ -32,8 +32,8 @@ any `.local/` development data, the development `.venv`, and the test suite.
 | Windows | 10/11 with AppContainer support | the user |
 | Node.js | ≥ 24 | the user |
 | DSH (`@deepseek-ai/dsh`) | 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1` | the user |
-| Python | **3.13** exactly | the user |
-| Python packages | the pinned lock (96 distributions, `sirchmunk==0.1.0` among them) | the user, from the lock |
+| Python | Windows x64 CPython **3.12.x or 3.13.x** | the user |
+| Python packages | the pinned lock (97 distributions, `sirchmunk==0.1.0` among them) | the user, from the lock |
 | Model provider | any OpenAI-compatible route DSH is configured for | the user's credential store |
 
 The desktop app bundles its own DSH runtime. Check that runtime and the Web CLI separately.

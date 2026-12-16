@@ -107,7 +107,8 @@ export function makeManifest(members, provenance) {
   const channel = pkg.private === true ? 'private-candidate' : pkg.publishConfig?.tag || 'private-candidate';
   return {
     schemaVersion: 1, name: pkg.name, version: pkg.version, channel,
-    provenance, hostPeers: pkg.peerDependencies, node: pkg.engines.node, python: '3.13',
+    // Archives predating the dual-version lock declared Python 3.13 only.
+    provenance, hostPeers: pkg.peerDependencies, node: pkg.engines.node, python: pkg.engines.python ?? '3.13',
     runtimeBundled: false, licenceStatus: pkg.license === 'Apache-2.0' ? 'original-code-Apache-2.0' : 'owner-decision-pending',
     originalCodeLicense: pkg.license || 'UNLICENSED', thirdPartyLicenses: 'retained',
     pythonLockSHA256: sha256(members.get('engine/requirements-win-py313.lock')),

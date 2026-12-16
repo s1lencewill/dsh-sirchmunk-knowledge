@@ -17,6 +17,7 @@ Everything else is removed. `tests/runtime_min_test.py` recomputes the loaded se
 and fails when a dependency upgrade starts using a package that is not in `KEEP`, so the failure
 surfaces in the test suite instead of inside the container.
 """
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import distributions
 from pathlib import Path
 import re
@@ -25,7 +26,7 @@ import re
 #: packaging shim that third-party code imports for version lookups.
 KEEP = (
     # Engine retrieval stack (observed loading in a real payload run).
-    "sirchmunk", "duckdb", "_duckdb.cp313-win_amd64.pyd", "igraph", "leidenalg", "rapidfuzz",
+    "sirchmunk", "duckdb", "_duckdb" + EXTENSION_SUFFIXES[0], "igraph", "leidenalg", "rapidfuzz",
     "numpy", "pandas", "loguru", "texttable.py", "six.py", "dateutil",
     # Model bridge: the child holds no URL and no key, but it still speaks HTTP to the parent proxy.
     "openai", "httpx2", "httpcore2", "h11", "anyio", "sniffio", "idna", "truststore",
@@ -122,7 +123,7 @@ _LOOSE = re.compile(r"\.(py|pyd|so|dll)$")
 #: Modules the staged interpreter must import from inside the runtime. These live in site-packages;
 #: the engine payload itself (worker/llm_bridge/ipc/...) is copied in by the service at startup, so
 #: scripts/stage-appcontainer-runtime.py can only check this subset.
-VALIDATE_IMPORTS = ("sirchmunk", "sirchmunk.llm", "openai", "httpx2", "duckdb", "igraph", "leidenalg",
+VALIDATE_IMPORTS = ("sirchmunk", "sirchmunk.llm", "openai", "httpx2", "duckdb", "_duckdb", "igraph", "leidenalg",
                     "numpy", "pandas", "pydantic", "truststore")
 
 

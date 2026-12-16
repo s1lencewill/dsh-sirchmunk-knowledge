@@ -10,7 +10,7 @@ import { compatibleInstalledHealth } from './release-build.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  check, defaultTarget, httpJson, instanceEnv, instancePaths, launchDetached, parseFlags, portOwner, pythonOf,
+  check, checkPython, defaultTarget, httpJson, instanceEnv, instancePaths, launchDetached, parseFlags, portOwner, pythonOf,
   readJson, appendHistory, processFacts, requireInstance, resolveDshLaunch, run, say, sleep, waitForHealth,
   writePidFile,
 } from './lib.mjs';
@@ -47,6 +47,8 @@ const need = (label, condition, detail) => {
 need('container runtime present', existsSync(paths.runtime),
   'the service requires isolation and will not start without it; place it with '
   + '`install --runtime-from <dir>` (see THIRD-PARTY-NOTICES.md for why it is not shipped)');
+const interpreter = checkPython(python, existsSync(paths.runtime) ? paths.runtime : null);
+need('service Python and runtime', interpreter.ok, interpreter.detail);
 need('service dependencies importable', run(python, ['-c', 'import fastapi, uvicorn, pydantic']).status === 0,
   `install the pinned set into your Python: ${python} -m pip install -r `
   + `"${join(paths.app, 'engine', 'requirements-win-py313.lock')}"`);

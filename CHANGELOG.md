@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Add support for standard Windows x64 CPython 3.12 alongside 3.13 using the shared dependency lock. The AppContainer build now selects the matching DuckDB binary for both standalone Python and Conda.
+- Check the interpreter and runtime before installation and startup. Switching Python versions keeps the previous runtime for rollback.
+- Rebuild the AppContainer runtime when upgrading, including on Python 3.13. Pass the matching interpreter and runtime together to the installer.
+
 ## 0.1.3
 
 - Support DSH 0.3.x starting with 0.3.0-rc.1, including the bundled desktop host. Keep compatibility with DSH 0.2.x from 0.2.2-rc.1.

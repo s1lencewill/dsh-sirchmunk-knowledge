@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { verifyPayloadDirectory, MANIFEST_NAME } from './artifact.mjs';
 import { bindHostDependencies } from './host-dependencies.mjs';
 import {
-  APP_ROOT, DOC_FILES, LEGACY_MODEL_BASE_URL, PROGRAM_FILES, REQUIRED_APP_PATHS, check, copyTree, defaultTarget,
+  APP_ROOT, DOC_FILES, LEGACY_MODEL_BASE_URL, PROGRAM_FILES, REQUIRED_APP_PATHS, check, checkPython, copyTree, defaultTarget,
   hashFile, info, instancePaths, launchDetached, newToken, ok, parseFlags, readJson, requireInstance, run, say,
   writeJson, writeProfile,
 } from './lib.mjs';
@@ -86,6 +86,20 @@ if (existsSync(join(APP_ROOT, MANIFEST_NAME))) {
   ok('complete release payload matches its manifest');
 }
 
+// Refuse mismatched inputs before writing the instance configuration or swapping the app.
+const incomingRuntime = runtimeFromArg ? resolve(runtimeFromArg) : null;
+const currentRuntime = existsSync(paths.runtime) ? paths.runtime : null;
+if (incomingRuntime || flags.python) {
+  const interpreter = checkPython(python, incomingRuntime ?? currentRuntime);
+  if (!interpreter.ok) { say('FAIL ' + interpreter.detail); process.exit(1); }
+}
+// Never overlay different Python installations. Keep the previous tree for rollback.
+const replaceRuntime = incomingRuntime && currentRuntime
+  && readJson(join(currentRuntime, 'stage-manifest.json'))?.python !== readJson(join(incomingRuntime, 'stage-manifest.json'))?.python;
+const nextRuntime = replaceRuntime ? paths.runtime + '.new-' + randomUUID() : null;
+const savedRuntime = replaceRuntime ? paths.runtime + '.previous-' + randomUUID() : null;
+const copyRuntime = (from, to) => copyTree(from, to, { skip: name => ['work', 'rga-cache', '__pycache__'].includes(name) });
+
 // --- 2. program files, staged and swapped.
 //
 // Copied from an explicit list, not by pruning the source tree: a prune-based copy is a guess about what is safe
@@ -112,7 +126,9 @@ try {
     copied += 1;
   }
   bindHostDependencies(staging);
+  if (replaceRuntime) copyRuntime(incomingRuntime, nextRuntime);
 } catch (error) {
+  if (nextRuntime) rmSync(nextRuntime, { recursive: true, force: true });
   // A copy that cannot finish (a locked file, a full disk, a path that is too long) used to escape as a raw
   // exception, leaving a half-written `app.new` behind and printing a stack trace instead of a sentence. A
   // failed staging attempt is allowed to fail; it is not allowed to leave debris that looks like a program.
@@ -247,7 +263,13 @@ else check('DSH profile', () => ({ state: 'fail', detail: profile.detail }));
 const previousRelease = join(paths.root, `app.previous-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`);
 // Never delete an existing rollback point, even when two installs happen in one second.
 let swapped = false;
+let movedRuntime = false;
 try {
+  if (replaceRuntime) {
+    renameSync(paths.runtime, savedRuntime);
+    movedRuntime = true;
+    renameSync(nextRuntime, paths.runtime);
+  }
   if (existsSync(paths.app)) {
     renameSync(paths.app, previousApp);
   }
@@ -258,6 +280,11 @@ try {
   }
   swapped = true;
 } catch (error) {
+  if (movedRuntime) {
+    if (existsSync(paths.runtime)) renameSync(paths.runtime, nextRuntime);
+    renameSync(savedRuntime, paths.runtime);
+  }
+  if (nextRuntime) rmSync(nextRuntime, { recursive: true, force: true });
   check('program swap', () => ({ state: 'fail', detail: `${error?.message ?? error}; the previous version is intact` }));
   // Put the previous config back too, for the reason given where it was saved.
   if (configBackup !== null) writeFileSync(paths.config, configBackup, 'utf8');
@@ -300,8 +327,8 @@ if (runtimeFrom) {
   const staged = check('container runtime source', () => existsSync(from) ? true
     : { state: 'fail', detail: `${from} does not exist` });
   if (staged === 'pass') {
-    say('  ....  copying the runtime into the instance (this is the AGPL/GPL payload; see THIRD-PARTY-NOTICES.md)');
-    copyTree(from, paths.runtime, { skip: (name) => ['work', 'rga-cache', '__pycache__'].includes(name) });
+    if (replaceRuntime) ok(`Python runtime replaced; previous runtime kept in ${savedRuntime}`);
+    else if (from.toLowerCase() !== paths.runtime.toLowerCase()) copyRuntime(from, paths.runtime);
     const manifest = ['stage-manifest.json', 'Manifest.json', 'manifest.json']
       .map(name => join(paths.runtime, name)).find(existsSync);
     if (manifest) ok(`runtime placed (${basename(manifest)} present)`);

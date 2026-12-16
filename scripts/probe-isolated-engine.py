@@ -19,6 +19,7 @@ import uuid
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / "engine"))
 import pipeline
+import staging
 from runtime import executable
 
 PATCHED_RGA = BASE / ".local/tools/rga-patched/rga.exe"
@@ -32,7 +33,7 @@ def main():
     engine = runtime / "engine"; engine.mkdir(exist_ok=True)
     # The isolated payload only needs the candidate producer and its compat shims; the trusted
     # parent (pipeline/evidence) never runs inside the container.
-    for name in ("worker.py", "runtime.py", "sirchmunk_compat.py"):
+    for name in staging.ENGINE_FILES:
         shutil.copy2(BASE / "engine" / name, engine / name)
     shutil.copy2(BASE / "scripts/appcontainer-entry.py", engine / "entry.py")
     for name in ("rg", "rga"):

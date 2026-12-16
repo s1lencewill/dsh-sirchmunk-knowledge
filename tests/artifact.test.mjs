@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { checkPython } from '../trial/lib.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unpackArchive, safeMember, inspectMembers, makeManifest, auditMembers, verifyPayloadDirectory } from '../trial/artifact.mjs';
@@ -30,6 +31,26 @@ function sealed() {
   members.set('RELEASE-MANIFEST.json', Buffer.from(JSON.stringify(makeManifest(members, { commit: 'a'.repeat(40), dirty: true }))));
   return members;
 }
+test('Python compatibility follows the package and legacy manifests keep their original target', () => {
+  const members = payload();
+  assert.equal(makeManifest(members, {}).python, '3.13');
+  const pkg = JSON.parse(members.get('package.json'));
+  pkg.engines.python = '3.12.x || 3.13.x';
+  members.set('package.json', Buffer.from(JSON.stringify(pkg)));
+  assert.equal(makeManifest(members, {}).python, pkg.engines.python);
+});
+const python = join(import.meta.dirname, '..', '.venv', 'Scripts', 'python.exe');
+test('Python preflight rejects mixed runtime versions and missing native binaries', { skip: !existsSync(python) }, t => {
+  const { ok, detail: version } = checkPython(python);
+  assert.ok(ok, version);
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-python-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'stage-manifest.json');
+  writeFileSync(file, JSON.stringify({ python: version.startsWith('3.12.') ? '3.13.0' : '3.12.0' }));
+  assert.match(checkPython(python, dir).detail, /Runtime Python .*service Python/);
+  writeFileSync(file, JSON.stringify({ python: version }));
+  assert.match(checkPython(python, dir).detail, /Incomplete Python/);
+});
 test('actual tar bytes are read and unsafe paths, case aliases and links fail closed', () => {
   assert.equal(unpackArchive(archive([['package/README.md', 'safe']])).get('README.md').toString(), 'safe');
   for (const path of ['package/../outside', 'package/C:drive', '/absolute', 'package/dir/CON.txt', 'package/end.']) {

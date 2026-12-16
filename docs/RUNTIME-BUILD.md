@@ -10,7 +10,7 @@ marked *to verify* are described from the code and have not been run end to end 
 
 ## What the runtime is
 
-A self-contained Python 3.13 installation plus a pruned `site-packages` and two pinned tool binaries, which
+A self-contained Windows x64 CPython 3.12 or 3.13 installation plus a pruned `site-packages` and two pinned tool binaries, which
 the service runs the extraction engine inside (Windows AppContainer, no network, no user profile). It is built
 on **the machine that will use it**: it copies that machine's Python base, so it is not a portable artifact.
 `--runtime-from` is therefore a *local trial* path, **not** a way to move a runtime between machines.
@@ -19,9 +19,9 @@ on **the machine that will use it**: it copies that machine's Python base, so it
 
 | Input | Version / source | Where it is recorded |
 |---|---|---|
-| Python base | **3.13**, from the interpreter you pass to `install --python` | the manifest's `pythonVersion` |
-| Python dependency set | `engine/requirements-win-py313.lock` (96 distributions, `sirchmunk==0.1.0` among them) | the lock file itself; the manifest hashes it |
-| `rg` (ripgrep) | 15.1.0, rev `af60c2de9d`, sha256 `decdd499…` | `scripts/pin-tools.py` → `.local/tools/pinned-tools.json` |
+| Python base | **3.12 or 3.13**, from the interpreter you pass to `install --python` | the manifest's `python` |
+| Python dependency set | `engine/requirements-win-py313.lock` (97 distributions, `sirchmunk==0.1.0` among them) | the lock file itself; the manifest hashes it |
+| `rg` (ripgrep) | 15.1.0, rev `af60c2de9d`, sha256 `decdd499…` | `scripts/build-clean-tools.py` → `.local/ci/results/tools.json` |
 | `rga` (ripgrep-all) | **0.10.9 + `tools/rga/cache-path-fallback.patch`** (a modified build) | `scripts/build-rga-patched.py` → `.local/tools/rga-patched/manifest.json` |
 | Keep/prune decision | `engine/runtime_min.py` (`KEEP`, `REMOVED_ON_PURPOSE`, `CAPABILITIES`) | in the repository |
 
@@ -32,38 +32,31 @@ deliberate — a PATH-resolved `rg` was once updated under this project and sile
 
 1. **Python base and dependencies** *(verified)*
    ```powershell
-   py -3.13 -m venv .venv
+   py -3.12 -m venv .venv  # or use py -3.13
    .venv\Scripts\python.exe -m pip install -r engine\requirements-win-py313.lock
    ```
+   Both versions share the same lock. Use a fresh `.venv` for a different interpreter.
    The lock includes the heavy packages the runtime then prunes (`torch`, `transformers`,
    `sentence-transformers`, `modelscope`, `scikit-learn`, `scipy`, …). They are installed because the lock is
    the resolution of `sirchmunk`, and pruned because this build declares the embedding path off.
 
 2. **The pinned tools** *(verified)*
    ```powershell
-   .venv\Scripts\python.exe scripts\pin-tools.py            # copies/records rg.exe
-   .venv\Scripts\python.exe scripts\install-rga.py         # or: the controlled build below
+   .venv\Scripts\python.exe scripts\build-clean-tools.py --out .local/ci/results/tools.json
    ```
-   For the **modified** rga the project actually ships into the runtime:
-   ```powershell
-   .venv\Scripts\python.exe scripts\build-rga-patched.py
-   ```
-   which clones `phiresky/ripgrep-all` at tag `v0.10.9`, applies `tools/rga/cache-path-fallback.patch`, builds
-   with `cargo build --release --locked`, and records the result in `.local/tools/rga-patched/manifest.json`.
-   Requires a Rust toolchain and the MSVC build tools; *the toolchain versions were not recorded, so this step
-   is **to verify** on a machine that does not already have them.*
+   Run this in a fresh checkout with Git, Rust and the MSVC build tools. The script builds the pinned rg and patched rga. If you already have both verified tools in `.local/tools`, proceed to staging.
 
 3. **Stage the runtime** *(verified)*
    ```powershell
    .venv\Scripts\python.exe scripts\stage-appcontainer-runtime.py
    ```
-   It copies the interpreter, `DLLs`, `Library/bin`, `Lib` and a **pruned** `site-packages`, then writes
+   It copies the interpreter, `DLLs`, `Library/bin` when available, `Lib` and a **pruned** `site-packages` with the matching DuckDB extension, then writes
    `stage-manifest.json` describing every input. It stages into a new directory and swaps it in, so a stale
    package cannot survive inside a runtime that reported success.
 
 4. **Place it in a trial instance** *(verified)*
    ```powershell
-   node trial\install.mjs --target <dir> --runtime-from .local\appcontainer-runtime --tools-from .local\tools
+   node trial\install.mjs --target <dir> --python .venv\Scripts\python.exe --runtime-from .local\appcontainer-runtime --tools-from .local\tools
    ```
    The installer copies the runtime into `<dir>\data\appcontainer-runtime` and the two tool binaries into
    `<dir>\data\tools` **beside** it — the service copies those into the runtime at startup, and a copy whose

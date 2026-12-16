@@ -53,7 +53,7 @@ import { existsSync, openSync, readFileSync, rmSync, writeFileSync, mkdirSync, c
 import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import {
-  defaultTarget, httpJson, instanceEnv, ok, fail, info, say, parseFlags, portOwner,
+  checkPython, defaultTarget, httpJson, instanceEnv, ok, fail, info, say, parseFlags, portOwner,
   processChildren, processFacts, processTree, readJson, readPidFile, requireInstance, run, sleep, taskNameFor,
   verifyIdentity, waitForHealth, writeJson, writePidFile,
 } from './lib.mjs';
@@ -198,6 +198,9 @@ function preflight() {
   }
   if (config.python && !existsSync(config.python)) {
     problems.push(`the configured Python is gone: ${config.python}`);
+  } else if (config.python && existsSync(paths.runtime)) {
+    const interpreter = checkPython(config.python, paths.runtime);
+    if (!interpreter.ok) problems.push(interpreter.detail);
   }
   const owner = portOwner(port);
   const recorded = readPidFile(paths.pidService);

@@ -10,7 +10,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { probePlugin } from './host-dependencies.mjs';
 import {
-  check, defaultTarget, httpJson, instancePaths, parseFlags, portOwner, pythonOf, readJson, requireInstance,
+  check, checkPython, defaultTarget, httpJson, instancePaths, parseFlags, portOwner, pythonOf, readJson, requireInstance,
   run, say, ok, unverified,
 } from './lib.mjs';
 
@@ -31,10 +31,8 @@ record(check(`Node ${process.versions.node}`, () => Number(process.versions.node
   ? true : { state: 'fail', detail: 'Node 24 or newer is required' }));
 const python = pythonOf(config);
 record(check(`Python: ${python}`, () => {
-  const result = run(python, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])']);
-  if (result.status !== 0) return { state: 'fail', detail: (result.stderr || 'python did not run').trim().slice(0, 120) };
-  const version = (result.stdout || '').trim();
-  return version === '3.13' ? version : { state: 'fail', detail: `engine needs 3.13, got ${version}` };
+  const { ok, detail } = checkPython(python, existsSync(paths.runtime) ? paths.runtime : null);
+  return ok ? detail : { state: 'fail', detail };
 }));
 
 // --- the package's own files

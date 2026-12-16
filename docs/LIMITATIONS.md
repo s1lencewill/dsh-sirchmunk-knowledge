@@ -313,7 +313,7 @@ not a hedge.
   home stops at the workspace step above. That path is verified in the development profile
   (`docs/m0-host-integration.md`, `docs/m0-host-failure-cards.md`), not in the installed copy.
 - **Host requirements** include Windows with AppContainer support, Node ≥ 24, DSH 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1`,
-  Python 3.13, and a reachable model provider. The installer checks the selected host's own runtime.
+  Windows x64 CPython 3.12 or 3.13, and a reachable model provider. The installer checks the selected host's own runtime.
 - **A profile rewrite can unregister the plugin, and nothing in the plugin can prevent that.** DSH 0.1.7
   composes a profile from `dsh.profile.bundles` in the profile's own `package.json`; the 0.1.7 upgrade rewrote
   the daily profile and the plugin simply vanished from the composed tree (198 entries, no `knowledge`), which
