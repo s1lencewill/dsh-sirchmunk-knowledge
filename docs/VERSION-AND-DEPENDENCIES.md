@@ -1,6 +1,6 @@
 # Version and dependencies
 
-**Version:** `0.1.4` — *Windows personal knowledge-base Q&A, based on Sirchmunk, no embedding-model
+**Version:** `0.1.5` — *Windows personal knowledge-base Q&A, based on Sirchmunk, no embedding-model
 branch, verifiable provenance.* A trial build for authorised private trial only: not a release, not published,
 with public-release gates still pending. Original code is Apache-2.0 (LICENSE and NOTICE); third-party components retain their own terms.
 

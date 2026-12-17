@@ -46,7 +46,7 @@ DSH Sirchmunk Knowledge 是 **DeepSeek Harness（DSH）的个人知识库插件*
 
 运行环境需要 **Windows、Node.js 24+、x64 版 CPython 3.12 或 3.13**。DSH 支持 0.2 系列（从 `0.2.2-rc.1` 起）和 0.3 系列（从 `0.3.0-rc.1` 起）。桌面端内置的宿主版本可能与 Web 端不同。
 
-1. 运行 `npm pack @s1lencewill/dsh-knowledge@0.1.4` 下载安装包。解压后，在 `package` 目录中执行后续步骤。升级时请同步更新插件和知识库后端，然后重启正在使用的 DSH 宿主。
+1. 运行 `npm pack @s1lencewill/dsh-knowledge@0.1.5` 下载安装包。解压后，在 `package` 目录中执行后续步骤。升级时请同步更新插件和知识库后端，然后重启正在使用的 DSH 宿主。
 2. 按[运行时构建指南](docs/RUNTIME-BUILD.md)准备本机 AppContainer 运行时和固定版本的检索工具。
 3. 依据[安装指南](docs/QUICKSTART.md)运行 `trial/install.mjs`、`doctor` 和 `start`，再在 DSH 添加工作区与资料文件夹。通过市场或 npm 安装前端插件后，同样需要配置知识库服务。
 

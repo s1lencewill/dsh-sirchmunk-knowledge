@@ -46,7 +46,7 @@ Use it when you already have a set of references and want to check a reported co
 
 You need **Windows, Node.js 24+, x64 CPython 3.12 or 3.13** and DSH 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1`. The desktop runtime may differ from the Web CLI.
 
-1. Run `npm pack @s1lencewill/dsh-knowledge@0.1.4`, extract the archive, and open its `package` directory. When upgrading, update the plugin and knowledge service together and restart each active DSH host.
+1. Run `npm pack @s1lencewill/dsh-knowledge@0.1.5`, extract the archive, and open its `package` directory. When upgrading, update the plugin and knowledge service together and restart each active DSH host.
 2. Prepare the AppContainer runtime and pinned search tools with the [runtime build guide](docs/RUNTIME-BUILD.md).
 3. Run `trial/install.mjs`, `doctor`, and `start` as described in the [quickstart](docs/QUICKSTART.md). Add a DSH workspace and select a document folder. Installing the DSH bundle through npm or a plugin catalogue still requires the knowledge service to be configured.
 

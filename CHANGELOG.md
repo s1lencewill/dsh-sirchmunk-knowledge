@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Restore the citation and reading position when returning from extended reading in the source panel.
+- Make long excerpts easier to read with persistent controls and clearer source details.
+- Simplify PDF selection and batch previews in the knowledge library.
+
 ## 0.1.4
 
 - Add support for standard Windows x64 CPython 3.12 alongside 3.13 using the shared dependency lock. The AppContainer build now selects the matching DuckDB binary for both standalone Python and Conda.
