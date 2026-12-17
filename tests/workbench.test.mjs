@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../ui/source-card.js',import.meta.url),'utf8');
-function harness(){let exports,offset=0,refOffset=0;const states=[],refs=[],effects=[];const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)}),useState:initial=>{const i=offset++;if(!(i in states))states[i]=initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useRef:v=>(refs[refOffset++]??={current:v}),useEffect:(fn,deps)=>effects.push({fn,deps})};
- const code=source.replace('exports.apply = apply;','exports.readerSegments=readerSegments; exports.Workbench=Workbench; exports.filterSources=filterSources; exports.sourcePreview=sourcePreview; exports.excerptKey=excerptKey; exports.PanelControls=PanelControls; exports.LibraryControls=LibraryControls; exports.PdfEnhancement=PdfEnhancement; exports.apply=apply;');
+function harness(){let exports,offset=0,refOffset=0;const states=[],refs=[],effects=[];const React={useSyncExternalStore:(_,get)=>get(),createElement:(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)}),useState:initial=>{const i=offset++;if(!(i in states))states[i]=initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useRef:v=>(refs[refOffset++]??={current:v}),useEffect:(fn,deps)=>effects.push({fn,deps})};
+ const code=source.replace('exports.apply = apply;','exports.readerSegments=readerSegments; exports.Workbench=Workbench; exports.createPanelStore=createPanelStore; exports.LibraryInventory=LibraryInventory; exports.TitleLeadRow=TitleLeadRow; exports.filterSources=filterSources; exports.sourcePreview=sourcePreview; exports.excerptKey=excerptKey; exports.PanelControls=PanelControls; exports.LibraryControls=LibraryControls; exports.PdfEnhancement=PdfEnhancement; exports.apply=apply;');
  new Function('window',code)({__ModuleLoader__:{load:spec=>exports=spec.factory(()=>React)}});
  function render(component,props){offset=0;refOffset=0;const root=component(props);const nodes=[];function walk(n){if(n&&typeof n==='object'){nodes.push(n);n.children?.forEach(walk);}}walk(root);return {root,nodes,text:JSON.stringify(root,(key,v)=>typeof v==='function'?undefined:v)};}
  return {exports,render,states,effects};}
@@ -11,6 +11,98 @@ const card={libraryId:'wiki',title:'方法说明',fileName:'note.md',sourceVersi
 const tree={groups:[{library:'wiki',documents:[{key:'doc1',title:card.title,cards:[card]}]}],failures:[],pending:0,budget:{used:2,max:6}};
 const props={sessionId:'session-a',active:true,tree,value:{kind:'source',card},runtime:{store:{select(){}}}};
 const button=(r,name)=>r.nodes.find(n=>n.type==='button'&&n.children.includes(name));
+test('manual reading stays in the reader, remembers the last window and returns to the exact answer',async()=>{
+ const h=harness(),store=h.exports.createPanelStore(),runtime={store},calls=[];
+ const lead={title:'合成实验',readRef:'kref-abcdefgh'};
+ const answer={kind:'source',card,answerCitation:{assistantMessageId:'earlier',number:12}};
+ store.select(props.sessionId,answer);
+ const old=globalThis.fetch;
+ globalThis.fetch=async(url,opts)=>{
+   const body=JSON.parse(opts.body);calls.push(body.reference);
+   assert.equal(body.libraryAction,'readTitleLead');
+   const last=calls.length===2;
+   return {ok:true,json:async()=>({card:{...card,citationOrigin:'read',excerpt:last?'窗口二':'窗口一'},nextRef:last?null:'kref-next1234'})};
+ };
+ const show=()=>h.render(h.exports.Workbench,{...props,runtime,value:store.snapshot(props.sessionId)});
+ const row=()=>h.render(h.exports.TitleLeadRow,{lead,sessionId:props.sessionId,active:true,openPanel:()=>store.select(props.sessionId,{kind:'manualLead',lead})});
+ try{
+   const start=button(row(),'读取此文');
+   start.props.onClick({});start.props.onClick({});
+   await new Promise(setImmediate);
+   assert.ok(!row().nodes.some(n=>n.type==='blockquote'));
+   assert.match(show().text,/窗口一/);
+   assert.match(show().text,/未加入回答引用/);
+   await button(show(),'读取下一段').props.onClick();
+   assert.match(show().text,/窗口二/);
+   button(show(),'‹ 返回引用 [12]').props.onClick();
+   assert.deepEqual(store.snapshot(props.sessionId),answer);
+   button(row(),'查看已读正文').props.onClick({});
+   assert.match(show().text,/窗口二/);
+   button(show(),'上一段').props.onClick();
+   assert.match(show().text,/窗口一/);
+   assert.deepEqual(calls,['kref-abcdefgh','kref-next1234']);
+   const other=h.render(h.exports.TitleLeadRow,{lead,sessionId:'b',active:true,openPanel(){}});
+   assert.ok(button(other,'读取此文'));
+ }finally{globalThis.fetch=old;}
+});
+test('page labels skip PDF furniture without changing original text, and only verified pages can open',()=>{
+ const h=harness(),source={...card,excerpt:'PDF page 1\nArticlepubs.acs.org\nLiteral statement. 🌡',originalPageRef:'kpg1.test.signed',
+   location:{...card.location,pdfPage:1,pageSource:'page-map'}};
+ assert.equal(h.exports.sourcePreview(source),'Literal statement. 🌡');
+ assert.match(h.exports.sourcePreview({...source,location:card.location}),/^PDF page 1/);
+ const view=c=>h.render(h.exports.Workbench,{...props,value:{kind:'source',card:c}});
+ for(const c of [{...source,status:{}},{...source,originalPageRef:null},{...source,location:card.location}])assert.ok(!button(view(c),'原页'));
+ let r=view(source);
+ assert.equal(r.nodes.find(n=>n.type==='blockquote').children[0].children[0],source.excerpt);
+ const scroll={scrollTop:185};
+ r.nodes.find(n=>n.props.className==='kw-reader').props.onScroll({currentTarget:scroll});
+ button(r,'原页').props.onClick();
+ r=view(source);
+ assert.equal(button(r,'原页').props['aria-pressed'],true);
+ const node=r.nodes.find(n=>n.props.className==='kw-reader');
+ node.props.ref.current=scroll;
+ h.effects.at(-3).fn();
+ assert.equal(scroll.scrollTop,0);
+ button(r,'摘录').props.onClick();view(source);h.effects.at(-3).fn();
+ assert.equal(scroll.scrollTop,185);
+});
+test('reader steps only between matched citations from this answer, in order of use',()=>{
+ const h=harness(),store=h.exports.createPanelStore(),runtime={store};
+ const a={assistantMessageId:'one',citations:[{number:9,card},{number:3,unmatched:true},{number:7,card:{...card,excerpt:'next'}}]};
+ const b={assistantMessageId:'two',citations:[{number:7,card:{...card,excerpt:'other'}}]};
+ store.select('session-a',{kind:'source',card,answerCitation:{number:9,assistantMessageId:'one'}});
+ const view=()=>h.render(h.exports.Workbench,{...props,runtime,tree:{...tree,answers:[a,b]},value:store.snapshot('session-a')});
+ button(view(),'[7] ›').props.onClick();
+ assert.equal(store.snapshot('session-a').card.excerpt,'next');
+ assert.equal(store.snapshot('session-a').answerCitation.assistantMessageId,'one');
+ button(view(),'‹ [9]').props.onClick();
+ assert.equal(store.snapshot('session-a').answerCitation.number,9);
+});
+test('changing tabs updates the return path even from a citation list with no selected excerpt',()=>{
+ const h=harness(),store=h.exports.createPanelStore(),runtime={store};
+ const set=value=>store.select(props.sessionId,value);
+ const show=()=>h.render(h.exports.Workbench,{...props,runtime,value:store.snapshot(props.sessionId)});
+ set({kind:'answer',assistantMessageId:'earlier'});
+ button(show(),'会话资料').props.onClick();
+ set({kind:'manualLead',lead:{title:'手动阅读',readRef:'kref-testabcd'}});
+ button(show(),'‹ 返回来源').props.onClick();
+ assert.equal(store.snapshot(props.sessionId).kind,'materials');
+ button(show(),'回答引用').props.onClick();
+ assert.deepEqual(store.snapshot(props.sessionId),{kind:'answer',assistantMessageId:'earlier'});
+});
+test('inventory filters honor the most recent job, full path and original version',()=>{
+ const h=harness();
+ const documents=['a/test.pdf','b/test.pdf','c/test.pdf','d/test.pdf'].map((name,id)=>({name,title:name,enhanceId:'doc'+id,searchable:true,id,reviewPages:id===1?[3]:[]}));
+ const jobs=[{files:documents.map(({name},i)=>({name,currentOriginal:i!==2,state:i===1?'verification-failed':'succeeded',applied:i===3}))},{files:[{name:'a/test.pdf',state:'failed',currentOriginal:true}]}];
+ const view=(filter='')=>h.render(h.exports.LibraryInventory,{inventory:{documents,jobs},filter});
+ button(view(),'待入库 1').props.onClick();
+ assert.match(view().text,/a\/test\.pdf/);assert.doesNotMatch(view().text,/b\/test\.pdf|c\/test\.pdf|d\/test\.pdf/);
+ button(view(),'解析失败 1').props.onClick();
+ assert.match(view().text,/b\/test\.pdf/);assert.doesNotMatch(view().text,/a\/test\.pdf/);
+ assert.match(view('missing').text,/没有匹配的文档/);
+ button(view(),'待复核 1').props.onClick();assert.match(view().text,/待复核页 3/);
+});
+
 test('a retained search result opens its original context after replay and copies the correct range',async()=>{
  const {definitions}=await import('../lib/index.js');
  const presenter=definitions({}).find(tool=>tool.name==='knowledge_search').output;
