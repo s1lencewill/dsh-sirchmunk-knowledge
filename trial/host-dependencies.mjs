@@ -40,7 +40,8 @@ function hostPackageRoot(hostEntry) {
 }
 
 /** The host runtime version published inside the host package, or undefined when it does not publish one. */
-function runtimeVersionOf(hostRoot) {
+export function hostRuntimeVersion(hostEntry = resolveDshLaunch().args[0]) {
+  const hostRoot = hostEntry && hostPackageRoot(hostEntry);
   if (hostRoot === undefined) return undefined;
   for (const name of ['@deepseek-ai/dsh-app-boot', '@deepseek-ai/dsh']) {
     try {
@@ -63,7 +64,7 @@ function isDshPackage(name) {
 export function bindHostDependencies(app, hostEntry = resolveDshLaunch().args[0]) {
   if (!hostEntry) throw new Error('DSH host not found; set DSH_BIN_DIR to its package directory');
   const hostRequire = createRequire(pathToFileURL(resolve(hostEntry)));
-  const runtime = runtimeVersionOf(hostPackageRoot(hostEntry));
+  const runtime = hostRuntimeVersion(hostEntry);
   const pkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
   const bindings = Object.entries(pkg.peerDependencies || {}).map(([name, spec]) => {
     const manifest = hostRequire.resolve(`${name}/package.json`);

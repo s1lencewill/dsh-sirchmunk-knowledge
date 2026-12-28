@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+- Support DSH 0.4.x from 0.4.0-rc.1 and retain the existing 0.2.x and 0.3.x host ranges.
+- Write the title model in the auxiliary slot for 0.4 trial profiles while preserving legacy host settings.
+- Register the two knowledge message source types through the DSH 0.4 type entry point.
+
 ## 0.1.5
 
 - Restore the citation and reading position when returning from extended reading in the source panel.

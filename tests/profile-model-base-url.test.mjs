@@ -55,6 +55,24 @@ function modelBlock(patchPath) {
   return (end === -1 ? rest : rest.slice(0, end));
 }
 
+test('DSH 0.4 keeps the title budget but assigns the model only to the auxiliary slot', t => {
+  const { paths, patch } = fixture(t);
+  const fixed = { ...CONFIG, titleModel: 'test: title' };
+  for (const version of ['0.2.2-rc.1', '0.3.0-rc.5', '0.4.0-rc.1', '0.4.0']) {
+    assert.ok(writeProfile(paths, fixed, paths.app, version).ok);
+    const yaml = readFileSync(patch, 'utf8');
+    const title = yaml.split('- id: session-title-llm\n')[1].split('\n- id:')[0];
+    assert.match(title, /maxOutputTokens: 64/);
+    if (version.startsWith('0.4.')) {
+      assert.doesNotMatch(title, /provider:|model:/);
+      assert.ok(yaml.includes('- id: auxiliary-model-session-title\n  config:\n    model:\n      provider: "deepseek-official"\n      model: "test: title"'));
+    } else {
+      assert.doesNotMatch(yaml, /auxiliary-model-session-title/);
+      assert.ok(title.includes('    provider: "deepseek-official"\n    model: "test: title"'));
+    }
+  }
+});
+
 test('no base URL was asked for, so the adapter default stands', (t) => {
   const { paths, patch } = fixture(t);
   const result = writeProfile(paths, { ...CONFIG, modelBaseUrl: null });

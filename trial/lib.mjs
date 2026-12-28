@@ -23,6 +23,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { satisfiesRange } from './version-range.mjs';
 
 export const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -289,7 +290,26 @@ export function modelBaseUrlRows(value) {
 /** The base URL this installer wrote before it learned to leave the adapter's own default alone. */
 export const LEGACY_MODEL_BASE_URL = 'https://api.deepseek.com';
 
-export function writeProfile(paths, config, packageSource = paths.app) {
+// Only the generated trial profile owns these settings. Leave regular desktop and web profiles alone.
+export function sessionTitleRows(config, hostVersion) {
+  const rows = [
+    '- id: session-title-llm',
+    '  config:',
+    '    targetWords: 5',
+    '    targetCjkCharacters: 10',
+    '    maxInputBytes: 4096',
+    '    maxOutputTokens: 64',
+    '    timeoutMs: 60000',
+  ];
+  const auxiliary = hostVersion && satisfiesRange(hostVersion, '>=0.4.0-rc.1');
+  if (auxiliary) rows.push('', '- id: auxiliary-model-session-title', '  config:', '    model:');
+  const indent = auxiliary ? '      ' : '    ';
+  rows.push(indent + 'provider: ' + JSON.stringify(config.modelProvider),
+            indent + 'model: ' + JSON.stringify(config.titleModel));
+  return rows;
+}
+
+export function writeProfile(paths, config, packageSource = paths.app, hostVersion) {
   // The profile is named per instance, not `kn-trial` for everyone: the host's command line carries the
   // profile name and nothing else of the instance, so that name is the marker `stop` verifies. A shared name
   // would let one instance's host look like another's.
@@ -318,15 +338,7 @@ export function writeProfile(paths, config, packageSource = paths.app) {
     ...modelBaseUrlRows(config.modelBaseUrl),
     `    apiKeyEnv: ${config.modelApiKeyEnv}`,
     '',
-    '- id: session-title-llm',
-    '  config:',
-    '    targetWords: 5',
-    '    targetCjkCharacters: 10',
-    '    maxInputBytes: 4096',
-    '    maxOutputTokens: 64',
-    '    timeoutMs: 60000',
-    `    provider: ${config.modelProvider}`,
-    `    model: ${config.titleModel}`,
+    ...sessionTitleRows(config, hostVersion),
     '',
     '# The directory-picker interaction this instance serves (see docs/QUICKSTART.md).',
     ...pickerRows(PICKER_KINDS.includes(config.picker) ? config.picker : 'browse').flatMap(row => (row.insert

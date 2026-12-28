@@ -1,8 +1,8 @@
 # Version and dependencies
 
-**Version:** `0.1.5` — *Windows personal knowledge-base Q&A, based on Sirchmunk, no embedding-model
-branch, verifiable provenance.* A trial build for authorised private trial only: not a release, not published,
-with public-release gates still pending. Original code is Apache-2.0 (LICENSE and NOTICE); third-party components retain their own terms.
+**Version:** `0.1.6` — *Windows personal knowledge-base Q&A, based on Sirchmunk, no embedding-model
+branch, verifiable provenance.* See [release validation](RELEASE-VALIDATION.md) for the checks applied to each archive.
+Original code is Apache-2.0 (LICENSE and NOTICE). Third-party components retain their own terms.
 
 ## What is in the package
 
@@ -31,14 +31,13 @@ any `.local/` development data, the development `.venv`, and the test suite.
 |---|---|---|
 | Windows | 10/11 with AppContainer support | the user |
 | Node.js | ≥ 24 | the user |
-| DSH (`@deepseek-ai/dsh`) | 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1` | the user |
+| DSH (`@deepseek-ai/dsh`) | 0.2.x from `0.2.2-rc.1`, 0.3.x from `0.3.0-rc.1`, or 0.4.x from `0.4.0-rc.1` | the user |
 | Python | Windows x64 CPython **3.12.x or 3.13.x** | the user |
 | Python packages | the pinned lock (97 distributions, `sirchmunk==0.1.0` among them) | the user, from the lock |
 | Model provider | any OpenAI-compatible route DSH is configured for | the user's credential store |
 
 The desktop app bundles its own DSH runtime. Check that runtime and the Web CLI separately.
-Both SDK peers accept `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`. This excludes early
-0.3 alpha releases and all 0.4 prereleases. The build uses SDK `0.3.0-rc.1`.
+Both SDK peers accept `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`. The 0.3 and 0.4 lines each start at their first release candidate. The build uses SDK `0.4.0-rc.1`.
 `scripts/build-identity.mjs` checks the installed build SDK against the declared range.
 `trial/host-dependencies.mjs` checks the selected host before binding any peers.
 `tests/version-range.test.mjs` compares these checks with the host's SemVer prerelease rules.

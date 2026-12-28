@@ -14,8 +14,8 @@ correct. See [LIMITATIONS.md](LIMITATIONS.md) — read that before you rely on a
 | Requirement | Why | How to check |
 |---|---|---|
 | **Windows 10/11** | the isolation path uses the Windows AppContainer | — |
-| **Node.js ≥ 24** | For the DSH 0.3.0-rc.1 CLI use Node 24.22.3 or later in the 24.x series, or Node 26.13.1+. Desktop bundles its own runtime. | `node --version` |
-| **DSH** 0.2.x from `0.2.2-rc.1` or 0.3.x from `0.3.0-rc.1` | Check the desktop runtime separately from the Web CLI. Restart each active host after updating the plugin. | Desktop version or `dsh --version` |
+| **Node.js ≥ 24** | For the DSH 0.3.0-rc.1 and 0.4.0-rc.1 CLIs use Node 24.22.3 or later in the 24.x series, or Node 26.13.1+. Desktop bundles its own runtime. | `node --version` |
+| **DSH** 0.2.x from `0.2.2-rc.1`, 0.3.x from `0.3.0-rc.1`, or 0.4.x from `0.4.0-rc.1` | Check the desktop runtime separately from the Web CLI. Restart each active host after updating the plugin. | Desktop version or `dsh --version` |
 | **Windows x64 CPython 3.12 or 3.13** | runs the knowledge service | `python -c "import sys;print(sys.version)"` |
 | **The pinned Python packages** | the service's imports | see step 2 |
 | **A model provider** | answers your questions; the engine also uses it for retrieval | a DeepSeek API key in DSH's credential store |

@@ -27,7 +27,8 @@ export const inject = ['tools'];
 
 /** The plugin name this plugin's own plugin-sourced messages carry. */
 // DSH v4 sources name the producer directly; the retired `plugin` wrapper is rejected by the log codec.
-declare module '@deepseek-ai/dsh-llm' {
+// DSH 0.4 merges producer declarations through the type-only entry point.
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'knowledge-closing': { kind: 'knowledge-closing' };
     'knowledge-evidence-choice': { kind: 'knowledge-evidence-choice' };

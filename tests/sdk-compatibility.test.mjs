@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {bindHostDependencies} from '../trial/host-dependencies.mjs';
+import {bindHostDependencies,hostRuntimeVersion} from '../trial/host-dependencies.mjs';
 import {satisfiesRange} from '../trial/version-range.mjs';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join,resolve} from 'node:path';
@@ -12,7 +12,7 @@ const SDK=['@deepseek-ai/dsh-tools','@deepseek-ai/dsh-llm'];
 test('the declared range is one the pinned build SDK satisfies',()=>{
  for(const name of SDK){
   const supported=pkg.peerDependencies[name];
-  assert.match(supported,/<0\.4\.0-0$/,`${name} must refuse the next minor line explicitly`);
+  assert.match(supported,/<0\.5\.0-0$/,`${name} must refuse the next minor line explicitly`);
   assert.ok(satisfiesRange(pkg.devDependencies[name],supported),`${name} build SDK must satisfy its own range`);
   assert.equal(require(name+'/package.json').version,pkg.devDependencies[name]);
  }
@@ -20,10 +20,10 @@ test('the declared range is one the pinned build SDK satisfies',()=>{
 test('the declaration accepts the verified hosts and refuses everything outside them',()=>{
  for (const name of SDK) {
   const supported = pkg.peerDependencies[name];
-  for (const version of ['0.2.2-rc.1','0.2.2-rc.5','0.2.3-alpha.2','0.2.3','0.3.0-rc.1','0.3.0']) {
+  for (const version of ['0.2.2-rc.1','0.2.2-rc.5','0.2.3-alpha.2','0.2.3','0.3.0-rc.1','0.3.0-rc.5','0.3.0','0.4.0-rc.1','0.4.0','0.4.1']) {
    assert.ok(satisfiesRange(version,supported), `${name} should accept ${version}`);
   }
-  for (const version of ['0.2.1-rc.5','0.2.1','0.2.0-rc.2','0.3.0-0','0.3.0-alpha.1','0.4.0-0','0.4.0-rc.1','0.4.0','1.0.0']) {
+  for (const version of ['0.2.1-rc.5','0.2.1','0.2.0-rc.2','0.3.0-0','0.3.0-alpha.1','0.4.0-0','0.4.0-alpha.3','0.4.0-rc.0','0.5.0-0','0.5.0-rc.1','0.5.0','1.0.0']) {
    assert.ok(!satisfiesRange(version,supported), `${name} should reject ${version}`);
   }
  }
@@ -51,5 +51,6 @@ test('a host runtime inside the range is bound even when its peer version differ
  writeFileSync(join(host,'node_modules/@deepseek-ai/dsh-tools/package.json'),JSON.stringify({name:'@deepseek-ai/dsh-tools',version:'0.2.3-alpha.2',type:'module',exports:{'.':'./index.js','./package.json':'./package.json'}}));
  writeFileSync(join(host,'node_modules/@deepseek-ai/dsh-tools/index.js'),'export const tool = 7;');
  writeFileSync(join(host,'node_modules/@deepseek-ai/dsh-app-boot/package.json'),JSON.stringify({name:'@deepseek-ai/dsh-app-boot',version:'0.2.3-alpha.2',exports:{'./package.json':'./package.json'}}));
+ assert.equal(hostRuntimeVersion(join(host,'entry.js')),'0.2.3-alpha.2');
  assert.deepEqual(bindHostDependencies(app,join(host,'entry.js')),['@deepseek-ai/dsh-tools']);
 });

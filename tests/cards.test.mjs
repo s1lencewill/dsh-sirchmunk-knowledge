@@ -552,6 +552,18 @@ test('switching the scope bounds later calls only, and clearing it removes the b
   assert.equal((await read.execute({ libraryId: 'lib-a', fileHandle: 'krh1.x' }, exec)).ok, true);
 });
 
+test('multiple workspace directories do not expand the session library scope', async () => {
+  const calls = [];
+  const list = definitions({ libraries: async cwd => { calls.push(cwd); return []; } })
+    .find(t => t.name === 'knowledge_list_libraries');
+  const primary = process.cwd(), other = join(primary, 'other');
+  const environment = { directories: [{ path: primary }, { path: other }] };
+  const run = header => list.execute({}, { agent: { session: { header }, environment } });
+  await run({ id: 'session-local', cwd: other, workspaceId: 'shared' });
+  await assert.rejects(run({ id: 'no-cwd', workspaceId: 'shared' }), /KNOWLEDGE_NOT_CONFIGURED/);
+  assert.deepEqual(calls, [other]);
+});
+
 test('the selection table is bounded and never grows without limit', () => {
   const selection = new LibrarySelection(3);
   for (const key of ['a', 'b', 'c', 'd']) selection.use(key, 'lib-1');

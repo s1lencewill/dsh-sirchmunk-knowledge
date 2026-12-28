@@ -15,11 +15,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { verifyPayloadDirectory, MANIFEST_NAME } from './artifact.mjs';
-import { bindHostDependencies } from './host-dependencies.mjs';
+import { bindHostDependencies, hostRuntimeVersion } from './host-dependencies.mjs';
 import {
   APP_ROOT, DOC_FILES, LEGACY_MODEL_BASE_URL, PROGRAM_FILES, REQUIRED_APP_PATHS, check, checkPython, copyTree, defaultTarget,
   hashFile, info, instancePaths, launchDetached, newToken, ok, parseFlags, readJson, requireInstance, run, say,
-  writeJson, writeProfile,
+  resolveDshLaunch, writeJson, writeProfile,
 } from './lib.mjs';
 
 // Ports and model settings default to null so "not given" is distinguishable from "given the default": a
@@ -114,6 +114,7 @@ const before = existing ? readJson(paths.config) : null;
 const staging = `${paths.app}.new`;
 const previousApp = `${paths.app}.old`;
 rmSync(staging, { recursive: true, force: true });
+const hostEntry = resolveDshLaunch().args[0];
 let copied = 0;
 try {
   for (const relative of [...PROGRAM_FILES, ...DOC_FILES]) {
@@ -125,7 +126,7 @@ try {
     copyTree(from, join(staging, relative), { skip: (name) => ['.git', '__pycache__', 'node_modules'].includes(name) });
     copied += 1;
   }
-  bindHostDependencies(staging);
+  bindHostDependencies(staging, hostEntry);
   if (replaceRuntime) copyRuntime(incomingRuntime, nextRuntime);
 } catch (error) {
   if (nextRuntime) rmSync(nextRuntime, { recursive: true, force: true });
@@ -245,7 +246,7 @@ writeJson(paths.config, config);
 ok(`instance config written to ${paths.config}`);
 
 // --- 4. the DSH profile
-const profile = writeProfile(paths, config, staging);
+const profile = writeProfile(paths, config, staging, hostRuntimeVersion(hostEntry));
 if (profile.ok) ok(`DSH profile created (plugin resolves to ${paths.app}); directory picker: ${config.picker}`);
 else check('DSH profile', () => ({ state: 'fail', detail: profile.detail }));
 
